@@ -24,7 +24,7 @@ export async function ignorarAlerta(formData: FormData) {
 
   await supabase.from("AlertaUsina").update({ situacao: "ignorado" }).eq("id", alertaId);
 
-  revalidatePath("/monitoramento");
+  revalidatePath("/monitoramento", "layout");
 }
 
 export async function reabrirAlerta(formData: FormData) {
@@ -37,5 +37,5 @@ export async function reabrirAlerta(formData: FormData) {
     .eq("id", alertaId)
     .eq("situacao", "ignorado");
 
-  revalidatePath("/monitoramento");
+  revalidatePath("/monitoramento", "layout");
 }

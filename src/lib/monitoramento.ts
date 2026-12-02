@@ -308,10 +308,12 @@ export const LIMIAR_SEM_GERACAO_KWH = 1;
  */
 export const JANELA_DE_AVALIACAO: Record<
   Exclude<TipoAlertaUsina, "plano_a_vencer">,
-  JanelaColetaUsina | "todas"
+  JanelaColetaUsina | "todas" | "horaria"
 > = {
   falha: "todas",
-  sem_comunicacao: "manha",
+  // Dono é a coleta horária (monitoramento-horaria.ts): ela vê a usina cair a
+  // qualquer hora, e as janelas fechariam o alerta que não geraram.
+  sem_comunicacao: "horaria",
   sem_geracao: "fim_tarde",
   potencia_baixa: "meio_dia",
 };
@@ -322,6 +324,62 @@ export function avaliadoNaJanela(
 ) {
   const alvo = JANELA_DE_AVALIACAO[tipo];
   return alvo === "todas" || alvo === janela;
+}
+
+// --- Coleta horária -------------------------------------------------------
+
+/** Faixa de horas (Brasil, inclusive) em que a coleta horária roda: só com sol. */
+export const HORA_INICIO_COLETA_HORARIA = 6;
+export const HORA_FIM_COLETA_HORARIA = 18;
+
+/**
+ * Sem atualizar a potência há este tempo, a usina está OFFLINE. Duas horas, e
+ * não uma, porque o datalogger perde envio isolado com frequência — uma hora
+ * só faria o painel piscar vermelho por oscilação do iSolarCloud.
+ */
+export const MINUTOS_SEM_ATUALIZAR_PARA_OFFLINE = 120;
+
+/**
+ * Antes desta hora o status offline é GRAVADO mas não abre alerta: às 06h o
+ * datalogger pode ainda não ter acordado, e a última atualização seria a do fim
+ * da tarde anterior — o que acusaria toda usina, toda manhã.
+ */
+export const HORA_MINIMA_ALERTA_OFFLINE = 7;
+
+/** Hora cheia (0–23) do instante em horário do Brasil. */
+export function horaBrasil(instante: Date = new Date()) {
+  return Math.floor(minutosDoDiaBrasil(instante) / 60);
+}
+
+export function dentroDaFaixaHoraria(hora: number) {
+  return hora >= HORA_INICIO_COLETA_HORARIA && hora <= HORA_FIM_COLETA_HORARIA;
+}
+
+/** Minutos desde a última atualização da planta. Nulo quando não há carimbo legível. */
+export function minutosSemAtualizar(atualizadoEm: string | null, agora: Date = new Date()) {
+  if (!atualizadoEm) return null;
+  const instante = Date.parse(atualizadoEm);
+  if (Number.isNaN(instante)) return null;
+  return Math.max(0, Math.round((agora.getTime() - instante) / 60_000));
+}
+
+/**
+ * Online = a planta atualizou nas últimas 2 horas.
+ *
+ * Sem carimbo de atualização, cai para o ps_status — mas exigindo que a leitura
+ * da hora anterior também acuse, para manter a mesma tolerância de 2 horas.
+ * `comunicandoHoraAnterior` nulo (primeira coleta do dia) dá o benefício da
+ * dúvida.
+ */
+export function estaOnline(dados: {
+  minutosSemAtualizar: number | null;
+  comunicando: boolean;
+  comunicandoHoraAnterior: boolean | null;
+}) {
+  if (dados.minutosSemAtualizar !== null) {
+    return dados.minutosSemAtualizar < MINUTOS_SEM_ATUALIZAR_PARA_OFFLINE;
+  }
+  return dados.comunicando || dados.comunicandoHoraAnterior !== false;
 }
 
 /** Sem geração no dia. Valor nulo é "sem dado" e NÃO dispara alerta. */
@@ -551,7 +609,9 @@ export function mensagemDoAlerta(dados: DadosDoAlerta): string {
     case "falha":
       return `${alvo}: ${dados.detalhe ?? "falha ativa no equipamento"}.`;
     case "sem_comunicacao":
-      return `${alvo}: a usina não está reportando ao iSolarCloud.`;
+      return dados.detalhe
+        ? `${alvo}: a usina não reporta ao iSolarCloud ${dados.detalhe}.`
+        : `${alvo}: a usina não está reportando ao iSolarCloud.`;
     case "sem_geracao":
       return `${alvo}: nenhuma geração registrada no dia (${formatarKwh(dados.valorObservado)}).`;
     case "potencia_baixa":

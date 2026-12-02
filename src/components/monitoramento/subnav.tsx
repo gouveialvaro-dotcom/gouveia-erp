@@ -7,6 +7,8 @@ import { podeEscrever, type Perfil } from "@/lib/permissoes";
 
 const ITENS = [
   { titulo: "Painel", href: "/monitoramento", somenteAdmin: false },
+  // Resumo por usina de tudo que está errado — é onde a equipe trabalha.
+  { titulo: "Problemas", href: "/monitoramento/problemas", somenteAdmin: false },
   // Usina que saiu do monitoramento não some: o histórico de geração e de falha
   // é argumento na renovação do contrato.
   { titulo: "Inativas", href: "/monitoramento/inativas", somenteAdmin: false },

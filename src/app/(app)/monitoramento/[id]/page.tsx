@@ -35,6 +35,8 @@ export default async function PaginaDetalheUsina({
     1,
     ...usina.geracao30Dias.map((d) => d.energiaDiaKwh ?? 0)
   );
+  const ultimaHora = usina.curvaHoje.at(-1);
+  const maiorPotenciaHoje = Math.max(1, ...usina.curvaHoje.map((l) => l.potenciaKw ?? 0));
 
   return (
     <div className="flex flex-col gap-8">
@@ -99,6 +101,70 @@ export default async function PaginaDetalheUsina({
               cadastro desatualizado, ou string desligada na usina.
             </p>
           )}
+      </section>
+
+      {/* Hoje, hora a hora ---------------------------------------------------- */}
+      <section className="flex flex-col gap-3">
+        <h2 className="text-base font-semibold">Hoje, hora a hora</h2>
+        {!ultimaHora ? (
+          <p className="rounded-md border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
+            Nenhuma coleta horária hoje ainda. Ela roda de hora em hora, das 06h às 18h.
+          </p>
+        ) : (
+          <>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Cartao rotulo={`Status (coleta das ${ultimaHora.hora}h)`}>
+                <span className={ultimaHora.online ? undefined : "text-destructive"}>
+                  {ultimaHora.online ? "Online" : "Offline"}
+                </span>
+              </Cartao>
+              <Cartao rotulo="Potência agora">
+                {ultimaHora.potenciaKw === null
+                  ? "sem dado"
+                  : `${ultimaHora.potenciaKw.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kW`}
+              </Cartao>
+              <Cartao rotulo="Gerado até agora">
+                {ultimaHora.energiaDiaKwh === null
+                  ? "sem dado"
+                  : `${ultimaHora.energiaDiaKwh.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kWh`}
+              </Cartao>
+            </div>
+            <div className="overflow-x-auto rounded-md border bg-card p-4">
+              <div className="flex min-w-[480px] items-end gap-1" style={{ height: 140 }}>
+                {usina.curvaHoje.map((l) => {
+                  const altura =
+                    l.potenciaKw === null ? 0 : Math.round((l.potenciaKw / maiorPotenciaHoje) * 100);
+                  return (
+                    <div key={l.hora} className="flex flex-1 flex-col items-center gap-1">
+                      <div className="flex w-full flex-1 items-end">
+                        <div
+                          className={
+                            l.potenciaKw === null
+                              ? "w-full rounded-sm border border-dashed border-muted-foreground/40"
+                              : l.online
+                                ? "w-full rounded-sm bg-primary"
+                                : "w-full rounded-sm bg-destructive"
+                          }
+                          style={{ height: l.potenciaKw === null ? "100%" : `${Math.max(altura, 2)}%` }}
+                          title={
+                            `${l.hora}h · ${l.online ? "online" : "offline"} · ` +
+                            (l.potenciaKw === null
+                              ? "sem dado"
+                              : `${l.potenciaKw.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kW`) +
+                            (l.energiaDiaKwh === null
+                              ? ""
+                              : ` · ${l.energiaDiaKwh.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kWh no dia`)
+                          }
+                        />
+                      </div>
+                      <span className="text-[10px] text-muted-foreground">{l.hora}h</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       {/* Comparativo mensal -------------------------------------------------- */}

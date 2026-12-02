@@ -10,7 +10,13 @@ import { supabase } from "@/lib/supabase";
 import { situacaoManutencao, type SituacaoManutencao } from "@/lib/clientes";
 import {
   dataRefBrasil,
+  dentroDaFaixaHoraria,
+  HORA_INICIO_COLETA_HORARIA,
+  HORA_MINIMA_ALERTA_OFFLINE,
+  horaBrasil,
   mesmoMesAnoAnterior,
+  ordenarAlertas,
+  ROTULO_TIPO_ALERTA,
   percentualDaReferencia,
   referenciaDeNormalidade,
   comparativoMensal,
@@ -120,7 +126,65 @@ export type UsinaDoPainel = {
   referencia: Referencia | null;
   percentualDaReferencia: number | null;
   alertasAbertos: number;
+  /** Leitura horária mais recente de HOJE. null = a coleta horária não rodou hoje. */
+  agora: LeituraHoraria | null;
+  /** Leituras horárias de hoje, da primeira para a última hora. */
+  curvaHoje: LeituraHoraria[];
+  falhasAtivas: FalhaAtiva[];
+  /** Problemas atuais, do mais grave para o menos grave. Vazio = usina sem problema. */
+  problemas: ProblemaDaUsina[];
 };
+
+export type FalhaAtiva = {
+  id: string;
+  codigo: string;
+  descricao: string;
+  dispositivo: string | null;
+  severidade: string | null;
+  detectadaEm: string;
+};
+
+export type ProblemaDaUsina = {
+  /** Tipo do alerta, ou um problema de leitura que não vira alerta. */
+  tipo: TipoAlertaUsina | "offline_agora" | "sem_leitura_hoje";
+  /** 0 = mais grave. Mesma escala de ordenarAlertas, mais os de leitura. */
+  gravidade: number;
+  titulo: string;
+  detalhe: string;
+  desde: string | null;
+  /** Presente quando o problema é um alerta aberto — permite agir sobre ele. */
+  alerta: AlertaDoPainel | null;
+};
+
+export type LeituraHoraria = {
+  hora: number;
+  online: boolean;
+  potenciaKw: number | null;
+  energiaDiaKwh: number | null;
+  coletadoEm: string;
+  atualizadoNaPlantaEm: string | null;
+};
+
+const SELECT_HORARIA =
+  "usinaMonitoradaId, hora, online, potenciaInstantaneaKw, energiaDiaKwh, coletadoEm, atualizadoNaPlantaEm";
+
+function paraLeituraHoraria(l: {
+  hora: number;
+  online: boolean;
+  potenciaInstantaneaKw: number | null;
+  energiaDiaKwh: number | null;
+  coletadoEm: string;
+  atualizadoNaPlantaEm: string | null;
+}): LeituraHoraria {
+  return {
+    hora: l.hora,
+    online: l.online,
+    potenciaKw: l.potenciaInstantaneaKw,
+    energiaDiaKwh: l.energiaDiaKwh,
+    coletadoEm: l.coletadoEm,
+    atualizadoNaPlantaEm: l.atualizadoNaPlantaEm,
+  };
+}
 
 export type Painel = {
   usinas: UsinaDoPainel[];
@@ -147,7 +211,12 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
   // sempre que a usina tivesse tido um dia ruim.
   const desde = somarDias(hoje, -20);
 
-  const [{ data: leiturasData }, { data: alertasData }] = await Promise.all([
+  const [
+    { data: leiturasData },
+    { data: alertasData },
+    { data: horariasData },
+    { data: falhasData },
+  ] = await Promise.all([
     supabase
       .from("LeituraUsina")
       .select(
@@ -163,9 +232,29 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
       )
       .in("usinaMonitoradaId", ids)
       .gte("abertoEm", `${desde}T00:00:00Z`),
+    supabase
+      .from("LeituraHorariaUsina")
+      .select(SELECT_HORARIA)
+      .in("usinaMonitoradaId", ids)
+      .eq("dataRef", hoje)
+      .order("hora", { ascending: false }),
+    supabase
+      .from("FalhaUsina")
+      .select("id, usinaMonitoradaId, codigo, descricao, dispositivo, severidade, detectadaEm")
+      .in("usinaMonitoradaId", ids)
+      .is("encerradaEm", null)
+      .order("detectadaEm", { ascending: true }),
   ]);
 
   const leituras = leiturasData ?? [];
+  const falhasAbertas = falhasData ?? [];
+  // Vem ordenado da hora mais recente para a mais antiga.
+  const curvas = new Map<string, LeituraHoraria[]>();
+  for (const l of horariasData ?? []) {
+    const lista = curvas.get(l.usinaMonitoradaId) ?? [];
+    lista.push(paraLeituraHoraria(l));
+    curvas.set(l.usinaMonitoradaId, lista);
+  }
   const alertas = alertasData ?? [];
   const invalidos = diasInvalidos(alertas, hoje);
 
@@ -194,6 +283,16 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
     const referencia = referenciaDeNormalidade(paraReferencia);
 
     const ultima = minhas.sort((a, b) => b.coletadoEm.localeCompare(a.coletadoEm))[0] ?? null;
+    const curva = curvas.get(usina.id) ?? [];
+    const agora = curva[0] ?? null;
+
+    // Energia de hoje: a leitura mais recente entre janela e horária, porque o
+    // valor é acumulado no dia — a mais nova é a mais completa.
+    const energiaHoje =
+      agora && agora.energiaDiaKwh !== null &&
+      (!fechamento || agora.coletadoEm > fechamento.coletadoEm)
+        ? agora.energiaDiaKwh
+        : fechamento?.energiaDiaKwh ?? null;
 
     return {
       id: usina.id,
@@ -207,8 +306,9 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
       situacaoPlano: usina.cliente
         ? situacaoManutencao(usina.cliente, hoje)
         : "sem_plano",
-      energiaHojeKwh: fechamento?.energiaDiaKwh ?? null,
-      ultimaColetaEm: ultima?.coletadoEm ?? null,
+      energiaHojeKwh: energiaHoje,
+      ultimaColetaEm:
+        [ultima?.coletadoEm, agora?.coletadoEm].filter((v): v is string => !!v).sort().at(-1) ?? null,
       ultimaJanela: ultima?.janela ?? null,
       potenciaKw: potenciaAtual?.potenciaInstantaneaKw ?? null,
       potenciaDataRef: potenciaAtual?.dataRef ?? null,
@@ -220,6 +320,19 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
       alertasAbertos: alertas.filter(
         (a) => a.usinaMonitoradaId === usina.id && a.situacao === "aberto"
       ).length,
+      agora,
+      curvaHoje: [...curva].reverse(),
+      falhasAtivas: falhasAbertas
+        .filter((f) => f.usinaMonitoradaId === usina.id)
+        .map((f) => ({
+          id: f.id,
+          codigo: f.codigo,
+          descricao: f.descricao,
+          dispositivo: f.dispositivo,
+          severidade: f.severidade,
+          detectadaEm: f.detectadaEm,
+        })),
+      problemas: [],
     };
   });
 
@@ -244,6 +357,14 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
       };
     });
 
+  for (const usina of painelUsinas) {
+    usina.problemas = problemasDaUsina(
+      usina,
+      abertos.filter((a) => a.usinaId === usina.id),
+      horaBrasil()
+    );
+  }
+
   const atualizadoEm =
     painelUsinas
       .map((u) => u.ultimaColetaEm)
@@ -252,6 +373,62 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
       .at(-1) ?? null;
 
   return { usinas: painelUsinas, alertas: abertos, atualizadoEm, hoje };
+}
+
+const GRAVIDADE_PROBLEMA: Record<ProblemaDaUsina["tipo"], number> = {
+  falha: 0,
+  sem_comunicacao: 1,
+  offline_agora: 1,
+  sem_geracao: 2,
+  potencia_baixa: 3,
+  sem_leitura_hoje: 4,
+  plano_a_vencer: 5,
+};
+
+/**
+ * Junta, para uma usina, os alertas abertos e o que a leitura horária mostra
+ * mas ainda não virou alerta (offline antes das 07h, coleta que não chegou).
+ */
+function problemasDaUsina(
+  usina: UsinaDoPainel,
+  alertas: AlertaDoPainel[],
+  horaAtual: number
+): ProblemaDaUsina[] {
+  const problemas: ProblemaDaUsina[] = ordenarAlertas(alertas).map((a) => ({
+    tipo: a.tipo,
+    gravidade: GRAVIDADE_PROBLEMA[a.tipo],
+    titulo: ROTULO_TIPO_ALERTA[a.tipo].texto,
+    detalhe: a.mensagem,
+    desde: a.abertoEm,
+    alerta: a,
+  }));
+
+  const temAlertaDeComunicacao = alertas.some((a) => a.tipo === "sem_comunicacao");
+  if (usina.agora && !usina.agora.online && !temAlertaDeComunicacao) {
+    problemas.push({
+      tipo: "offline_agora",
+      gravidade: GRAVIDADE_PROBLEMA.offline_agora,
+      titulo: "Offline agora",
+      detalhe: `Sem atualizar no iSolarCloud na coleta das ${usina.agora.hora}h. Vira alerta a partir das ${HORA_MINIMA_ALERTA_OFFLINE}h se continuar assim.`,
+      desde: usina.agora.atualizadoNaPlantaEm,
+      alerta: null,
+    });
+  }
+
+  // Só acusa depois da primeira coleta do dia ter tido tempo de rodar.
+  if (!usina.agora && dentroDaFaixaHoraria(horaAtual) && horaAtual > HORA_INICIO_COLETA_HORARIA) {
+    problemas.push({
+      tipo: "sem_leitura_hoje",
+      gravidade: GRAVIDADE_PROBLEMA.sem_leitura_hoje,
+      titulo: "Sem leitura hoje",
+      detalhe:
+        "Nenhuma coleta horária gravada hoje. Pode ser falha da coleta (API, cron) ou a usina não estar na conta do iSolarCloud — não é, por si só, usina parada.",
+      desde: null,
+      alerta: null,
+    });
+  }
+
+  return problemas.sort((a, b) => a.gravidade - b.gravidade);
 }
 
 // --- Usinas inativas ------------------------------------------------------
@@ -317,6 +494,8 @@ export type DetalheUsina = {
     encerradaEm: string | null;
   }[];
   alertas: AlertaDoPainel[];
+  /** Leituras horárias de hoje, da primeira para a última hora. */
+  curvaHoje: LeituraHoraria[];
 };
 
 export async function carregarDetalheUsina(
@@ -335,7 +514,13 @@ export async function carregarDetalheUsina(
   const mesAtual = hoje.slice(0, 7);
   const mesAnterior = mesmoMesAnoAnterior(hoje);
 
-  const [{ data: leiturasData }, { data: falhasData }, { data: alertasData }, { data: anoPassado }] =
+  const [
+    { data: leiturasData },
+    { data: falhasData },
+    { data: alertasData },
+    { data: anoPassado },
+    { data: curvaData },
+  ] =
     await Promise.all([
       supabase
         .from("LeituraUsina")
@@ -369,6 +554,12 @@ export async function carregarDetalheUsina(
         .lte("dataRef", `${mesAnterior}-31`)
         .order("energiaMesKwh", { ascending: false, nullsFirst: false })
         .limit(1),
+      supabase
+        .from("LeituraHorariaUsina")
+        .select(SELECT_HORARIA)
+        .eq("usinaMonitoradaId", id)
+        .eq("dataRef", hoje)
+        .order("hora", { ascending: true }),
     ]);
 
   const leituras = leiturasData ?? [];
@@ -427,6 +618,7 @@ export async function carregarDetalheUsina(
     energiaMesKwh,
     energiaMesAnoAnteriorKwh,
     falhas: falhasData ?? [],
+    curvaHoje: (curvaData ?? []).map(paraLeituraHoraria),
     alertas: alertas.map((a) => ({
       id: a.id,
       tipo: a.tipo,

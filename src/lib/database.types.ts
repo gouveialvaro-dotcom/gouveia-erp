@@ -1472,6 +1472,56 @@ export type Database = {
           },
         ]
       }
+      LeituraHorariaUsina: {
+        Row: {
+          acusaFalha: boolean
+          atualizadoNaPlantaEm: string | null
+          coletadoEm: string
+          comunicando: boolean
+          dataRef: string
+          energiaDiaKwh: number | null
+          hora: number
+          id: string
+          online: boolean
+          potenciaInstantaneaKw: number | null
+          usinaMonitoradaId: string
+        }
+        Insert: {
+          acusaFalha?: boolean
+          atualizadoNaPlantaEm?: string | null
+          coletadoEm?: string
+          comunicando: boolean
+          dataRef: string
+          energiaDiaKwh?: number | null
+          hora: number
+          id?: string
+          online: boolean
+          potenciaInstantaneaKw?: number | null
+          usinaMonitoradaId: string
+        }
+        Update: {
+          acusaFalha?: boolean
+          atualizadoNaPlantaEm?: string | null
+          coletadoEm?: string
+          comunicando?: boolean
+          dataRef?: string
+          energiaDiaKwh?: number | null
+          hora?: number
+          id?: string
+          online?: boolean
+          potenciaInstantaneaKw?: number | null
+          usinaMonitoradaId?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "LeituraHorariaUsina_usinaMonitoradaId_fkey"
+            columns: ["usinaMonitoradaId"]
+            isOneToOne: false
+            referencedRelation: "UsinaMonitorada"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       LeituraUsina: {
         Row: {
           coletadoEm: string

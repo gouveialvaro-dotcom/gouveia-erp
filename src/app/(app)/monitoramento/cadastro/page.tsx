@@ -84,11 +84,12 @@ export default async function PaginaCadastroUsinas() {
         <h2 className="text-base font-semibold">Coleta</h2>
         <p className="text-sm text-muted-foreground">
           O agendamento roda três vezes ao dia (8h, 12h e 18h, horário de Natal), com uma
-          retentativa 15 minutos depois de cada uma.{" "}
-          <strong>A coleta ainda não abre alerta</strong> — são 7 a 10 dias só juntando leitura,
-          para formar a base de referência de cada usina e conferir os números contra o portal da
-          Sungrow antes de qualquer aviso. Ligar alerta sem base é o caminho para a equipe deixar
-          de olhar o painel na primeira semana.
+          retentativa 15 minutos depois de cada uma. Além disso, uma coleta horária (06h às 18h)
+          registra status online/offline, potência e energia do dia até o momento.{" "}
+          Falhas são avaliadas a cada coleta; usina sem atualizar há 2 horas vira alerta de
+          comunicação a partir das 07h; potência baixa
+          só é comparada depois de haver pelo menos 5 leituras válidas de meio-dia. Alertas são
+          deduplicados e resolvidos quando o problema termina.
         </p>
         <ColetarAgora janelaSugerida={janelaDoHorario()} />
       </section>

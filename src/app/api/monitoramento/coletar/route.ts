@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { coletarJanela, janelaDoHorario } from "@/lib/monitoramento-coleta";
+import { coletarHora } from "@/lib/monitoramento-horaria";
 import { JANELAS, type JanelaColetaUsina } from "@/lib/monitoramento";
 
 // Coleta agendada das usinas monitoradas.
@@ -25,7 +26,11 @@ import { JANELAS, type JanelaColetaUsina } from "@/lib/monitoramento";
 // unique (usina, dataRef, janela) — a segunda passada atualiza a linha da
 // primeira, ou grava o que a primeira não conseguiu.
 //
-// São 6 entradas de cron. O plano Hobby da Vercel permite 2 e só diário; isto
+// COLETA HORÁRIA: "5 9-21 * * *" com ?horaria=1 → 06:05 a 18:05 local, de
+// hora em hora. Minuto 5 de propósito: não bate com as janelas (:00) nem com as
+// retentativas (:15), para não haver duas chamadas simultâneas à API.
+//
+// São 6 entradas de cron das janelas, mais a horária. O plano Hobby da Vercel permite 2 e só diário; isto
 // exige o plano Pro. Sem ele, a alternativa é um agendador externo chamando
 // esta mesma rota com o header x-cron-secret.
 
@@ -58,6 +63,14 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
+
+  // Coleta horária (06h–18h): online/offline, potência agora, energia até agora.
+  if (url.searchParams.get("horaria") === "1") {
+    const resultado = await coletarHora({ forcar: url.searchParams.get("forcar") === "1" });
+    revalidatePath("/monitoramento", "layout");
+    return NextResponse.json(resultado);
+  }
+
   const parametro = url.searchParams.get("janela");
 
   // A janela vem explícita do cron. Derivar do relógio é só o plano B: uma
@@ -68,7 +81,7 @@ export async function GET(request: Request) {
   const resultado = await coletarJanela(janela);
 
   // Revalida o painel para o carimbo de "última coleta" não ficar velho na tela.
-  revalidatePath("/monitoramento");
+  revalidatePath("/monitoramento", "layout");
 
   // 200 mesmo com falha de coleta, e o erro vai no corpo: um 5xx faria o Vercel
   // marcar o cron como quebrado e alertar a equipe toda vez que o iSolarCloud
