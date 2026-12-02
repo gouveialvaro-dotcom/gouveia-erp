@@ -1,23 +1,27 @@
 import Link from "next/link";
 import { acessoModulo } from "@/lib/pagina-auth";
 import { podeEscrever } from "@/lib/permissoes";
-import { carregarPainel, type ProblemaDaUsina } from "@/lib/monitoramento-servidor";
+import {
+  carregarPainel,
+  type ProblemaDaUsina,
+  type UsinaAgrupada,
+} from "@/lib/monitoramento-servidor";
 import { formatarData, formatarDataHora } from "@/lib/format";
 import { tempoRelativo } from "@/lib/pos-venda";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ignorarAlerta } from "../actions";
 
-// Uma tela só com o que precisa de gente: cada usina com problema aparece uma
-// vez, com tudo o que está errado nela junto — em vez de uma lista de alertas
-// soltos em que a mesma usina parada aparece três vezes.
+// Uma tela só com o que precisa de gente: cada usina (unidade geradora) com
+// problema aparece uma vez, com tudo o que está errado nela junto — inclusive
+// de qual inversor veio cada problema, quando ela tem mais de um.
 
 export default async function PaginaProblemas() {
   const { perfil } = await acessoModulo("monitoramento");
   const podeAgir = podeEscrever(perfil, "monitoramento");
   const podeAbrirChamado = podeEscrever(perfil, "posVenda");
 
-  const { usinas, atualizadoEm, hoje } = await carregarPainel();
+  const { grupos: usinas, atualizadoEm, hoje } = await carregarPainel();
 
   const comProblema = usinas
     .filter((u) => u.problemas.length > 0 || u.falhasAtivas.length > 0)
@@ -51,28 +55,28 @@ export default async function PaginaProblemas() {
         <div className="flex flex-col gap-4">
           {comProblema.map((usina) => (
             <section
-              key={usina.id}
-              id={usina.id}
+              key={usina.unidadeId}
+              id={usina.unidadeId}
               className="scroll-mt-20 rounded-md border bg-card"
             >
               <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
                 <div className="min-w-0">
-                  <Link
-                    href={`/monitoramento/${usina.id}`}
-                    className="font-medium hover:underline"
-                  >
-                    {usina.nome}
-                  </Link>
+                  {usina.inversores.length === 1 ? (
+                    <Link
+                      href={`/monitoramento/${usina.inversores[0].id}`}
+                      className="font-medium hover:underline"
+                    >
+                      {usina.nome}
+                    </Link>
+                  ) : (
+                    <span className="font-medium">{usina.nome}</span>
+                  )}
                   <span className="ml-2 text-sm text-muted-foreground">
                     {usina.cliente} · UG {usina.unidade}
                   </span>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                  <span>
-                    {usina.agora
-                      ? `${usina.agora.online ? "Online" : "Offline"} às ${usina.agora.hora}h`
-                      : "Sem leitura hoje"}
-                  </span>
+                  <span>{resumoStatus(usina)}</span>
                   <span>
                     {usina.energiaHojeKwh === null
                       ? "— kWh"
@@ -100,6 +104,9 @@ export default async function PaginaProblemas() {
                   <ul className="mt-1 flex flex-col gap-1 text-sm">
                     {usina.falhasAtivas.map((f) => (
                       <li key={f.id}>
+                        {usina.inversores.length > 1 && (
+                          <span className="font-medium">{f.inversor}: </span>
+                        )}
                         <span className="font-mono text-xs">{f.codigo}</span> — {f.descricao}
                         {f.dispositivo ? ` (${f.dispositivo})` : ""}
                         <span className="text-muted-foreground">
@@ -117,6 +124,16 @@ export default async function PaginaProblemas() {
       )}
     </div>
   );
+}
+
+function resumoStatus(usina: UsinaAgrupada) {
+  const total = usina.inversores.length;
+  if (usina.inversoresSemLeitura === total) return "Sem leitura hoje";
+  if (total === 1) {
+    const agora = usina.inversores[0].agora;
+    return agora ? `${agora.online ? "Online" : "Offline"} às ${agora.hora}h` : "Sem leitura hoje";
+  }
+  return `${usina.inversoresOnline} de ${total} inversores online`;
 }
 
 function ItemProblema({
@@ -137,6 +154,9 @@ function ItemProblema({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={variante}>{problema.titulo}</Badge>
+          {problema.inversor && (
+            <span className="text-sm font-medium">{problema.inversor}</span>
+          )}
           {!alerta && (
             <span className="text-xs text-muted-foreground">ainda não é alerta</span>
           )}

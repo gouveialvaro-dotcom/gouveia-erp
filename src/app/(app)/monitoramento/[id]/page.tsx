@@ -52,6 +52,20 @@ export default async function PaginaDetalheUsina({
               {" · "}
               Unidade geradora {usina.unidade}
             </p>
+            {usina.outrosInversores.length > 0 && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Outros inversores desta unidade geradora:{" "}
+                {usina.outrosInversores.map((inv, i) => (
+                  <span key={inv.id}>
+                    {i > 0 && " · "}
+                    <Link href={`/monitoramento/${inv.id}`} className="hover:underline">
+                      {inv.nome}
+                    </Link>
+                    {!inv.ativo && " (inativo)"}
+                  </span>
+                ))}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={ROTULO_SITUACAO_MANUTENCAO[usina.situacaoPlano].variant}>

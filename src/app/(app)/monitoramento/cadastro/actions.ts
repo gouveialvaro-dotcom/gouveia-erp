@@ -176,15 +176,10 @@ export async function vincularUsina(
   });
 
   if (error) {
-    // 23505 = unique_violation. São dois índices únicos aqui, e a mensagem
-    // precisa dizer qual: "já cadastrada" sem dizer o quê manda o admin
-    // procurar no lugar errado.
+    // 23505 = unique_violation. Só o psId é único: uma unidade geradora pode
+    // ter vários inversores, cada um uma planta própria no iSolarCloud.
     if (error.code === "23505") {
-      return {
-        erro: error.message.includes("uc_key")
-          ? "Esta unidade geradora já tem usina monitorada."
-          : "Esta planta do iSolarCloud já está cadastrada.",
-      };
+      return { erro: "Esta planta do iSolarCloud já está cadastrada." };
     }
     return { erro: error.message };
   }

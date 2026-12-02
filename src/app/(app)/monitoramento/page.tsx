@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { acessoModulo } from "@/lib/pagina-auth";
-import { carregarPainel, type UsinaDoPainel } from "@/lib/monitoramento-servidor";
+import {
+  carregarPainel,
+  type UsinaAgrupada,
+  type UsinaDoPainel,
+} from "@/lib/monitoramento-servidor";
 import { ROTULO_SITUACAO_MANUTENCAO } from "@/lib/clientes";
 import {
   dataRefBrasil,
@@ -13,33 +17,33 @@ import { tempoRelativo } from "@/lib/pos-venda";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
-// Dashboard: o estado do parque num relance. O que está errado e o que fazer
-// com isso mora na aba Problemas — aqui cada card só diz SE há problema.
+// Dashboard: o estado do parque num relance. Um card por USINA (unidade
+// geradora), com os inversores dentro — no iSolarCloud cada inversor costuma
+// ser uma planta própria. O que está errado e o que fazer com isso mora na aba
+// Problemas; aqui o card só diz SE há problema.
 
 const fmt1 = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
 export default async function PaginaMonitoramento() {
   await acessoModulo("monitoramento");
-  const { usinas, atualizadoEm, hoje } = await carregarPainel();
-  // Página carregada depois da meia-noite com dados de ontem não existe: o
-  // painel é sempre do dia de hoje. Hora futura na curva fica em branco.
+  const { usinas: inversores, grupos, atualizadoEm, hoje } = await carregarPainel();
+  // Hora futura na curva fica em branco, e não tracejada como "sem coleta".
   const horaAtual = hoje === dataRefBrasil() ? horaBrasil() : 23;
 
-  const online = usinas.filter((u) => u.agora?.online).length;
-  const offline = usinas.filter((u) => u.agora && !u.agora.online).length;
-  const semLeitura = usinas.filter((u) => !u.agora).length;
-  const comProblema = usinas.filter((u) => u.problemas.length > 0).length;
+  const online = inversores.filter((u) => u.agora?.online).length;
+  const offline = inversores.filter((u) => u.agora && !u.agora.online).length;
+  const semLeitura = inversores.filter((u) => !u.agora).length;
+  const comProblema = grupos.filter((g) => g.problemas.length > 0).length;
 
-  // Somas só do que foi medido. Usina sem leitura fica de fora, e o rodapé do
-  // card diz de quantas usinas é o número — somar "sem dado" como zero
-  // esconderia a usina que a coleta não alcançou.
-  const comPotencia = usinas.filter((u) => u.agora?.potenciaKw != null);
+  // Somas só do que foi medido: somar "sem dado" como zero esconderia o
+  // inversor que a coleta não alcançou.
+  const comPotencia = inversores.filter((u) => u.agora?.potenciaKw != null);
   const potenciaTotal = comPotencia.reduce((s, u) => s + (u.agora?.potenciaKw ?? 0), 0);
-  const comEnergia = usinas.filter((u) => u.energiaHojeKwh !== null);
+  const comEnergia = inversores.filter((u) => u.energiaHojeKwh !== null);
   const energiaTotal = comEnergia.reduce((s, u) => s + (u.energiaHojeKwh ?? 0), 0);
 
   // Problema primeiro, do mais grave; depois por nome.
-  const ordenadas = [...usinas].sort((a, b) => {
+  const ordenadas = [...grupos].sort((a, b) => {
     const ga = a.problemas[0]?.gravidade ?? 99;
     const gb = b.problemas[0]?.gravidade ?? 99;
     if (ga !== gb) return ga - gb;
@@ -50,7 +54,8 @@ export default async function PaginaMonitoramento() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>
-          {usinas.length} usina(s) em monitoramento · dia solar de {formatarData(hoje)}
+          {grupos.length} usina(s) e {inversores.length} inversor(es) em monitoramento · dia solar
+          de {formatarData(hoje)}
         </span>
         <span>
           {atualizadoEm
@@ -62,14 +67,14 @@ export default async function PaginaMonitoramento() {
       {/* Indicadores ----------------------------------------------------------- */}
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Indicador
-          rotulo="Online agora"
-          valor={`${online} de ${usinas.length}`}
+          rotulo="Inversores online agora"
+          valor={`${online} de ${inversores.length}`}
           rodape={`${offline} offline · ${semLeitura} sem leitura hoje`}
           alerta={offline > 0}
         />
         <Indicador
           rotulo="Usinas com problema"
-          valor={String(comProblema)}
+          valor={`${comProblema} de ${grupos.length}`}
           rodape={comProblema > 0 ? "Ver na aba Problemas →" : "Nenhum problema em aberto"}
           href={comProblema > 0 ? "/monitoramento/problemas" : undefined}
           alerta={comProblema > 0}
@@ -77,25 +82,25 @@ export default async function PaginaMonitoramento() {
         <Indicador
           rotulo="Potência agora"
           valor={comPotencia.length ? `${fmt1(potenciaTotal)} kW` : "sem dado"}
-          rodape={`soma de ${comPotencia.length} usina(s) medida(s)`}
+          rodape={`soma de ${comPotencia.length} inversor(es) medido(s)`}
         />
         <Indicador
           rotulo="Gerado hoje"
           valor={comEnergia.length ? `${fmt1(energiaTotal)} kWh` : "sem dado"}
-          rodape={`soma de ${comEnergia.length} usina(s) medida(s)`}
+          rodape={`soma de ${comEnergia.length} inversor(es) medido(s)`}
         />
       </section>
 
       {/* Usinas ---------------------------------------------------------------- */}
-      {usinas.length === 0 ? (
+      {grupos.length === 0 ? (
         <p className="rounded-md border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhuma usina em monitoramento. O vínculo com cliente e unidade geradora é feito na
           aba Cadastro de usinas.
         </p>
       ) : (
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {ordenadas.map((usina) => (
-            <CardUsina key={usina.id} usina={usina} horaAtual={horaAtual} />
+          {ordenadas.map((grupo) => (
+            <CardUsina key={grupo.unidadeId} grupo={grupo} horaAtual={horaAtual} />
           ))}
         </section>
       )}
@@ -135,67 +140,86 @@ function Indicador({
   );
 }
 
-function CardUsina({ usina, horaAtual }: { usina: UsinaDoPainel; horaAtual: number }) {
-  const plano = ROTULO_SITUACAO_MANUTENCAO[usina.situacaoPlano];
-  const problemas = usina.problemas.length;
+function CardUsina({ grupo, horaAtual }: { grupo: UsinaAgrupada; horaAtual: number }) {
+  const plano = ROTULO_SITUACAO_MANUTENCAO[grupo.situacaoPlano];
+  const problemas = grupo.problemas.length;
+  const unico = grupo.inversores.length === 1 ? grupo.inversores[0] : null;
 
   return (
     <article
       className={cn(
         "flex flex-col gap-3 rounded-md border bg-card p-4",
-        usina.problemas[0]?.gravidade !== undefined &&
-          usina.problemas[0].gravidade <= 1 &&
+        grupo.problemas[0] !== undefined &&
+          grupo.problemas[0].gravidade <= 1 &&
           "border-destructive/50"
       )}
     >
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <Link
-            href={`/monitoramento/${usina.id}`}
-            className="block truncate font-medium hover:underline"
-          >
-            {usina.nome}
-          </Link>
+          {unico ? (
+            <Link
+              href={`/monitoramento/${unico.id}`}
+              className="block truncate font-medium hover:underline"
+            >
+              {grupo.nome}
+            </Link>
+          ) : (
+            <p className="truncate font-medium">{grupo.nome}</p>
+          )}
           <p className="truncate text-xs text-muted-foreground">
-            {usina.cliente}
-            {usina.potenciaInstaladaKwp !== null && ` · ${fmt1(usina.potenciaInstaladaKwp)} kWp`}
+            {grupo.cliente}
+            {grupo.potenciaInstaladaKwp !== null && ` · ${fmt1(grupo.potenciaInstaladaKwp)} kWp`}
           </p>
         </div>
-        <Status usina={usina} />
+        {unico ? <StatusInversor inversor={unico} /> : <StatusGrupo grupo={grupo} />}
       </header>
 
       <dl className="grid grid-cols-3 gap-2 text-sm">
         <Metrica rotulo="Potência agora">
-          {usina.agora?.potenciaKw == null ? null : `${fmt1(usina.agora.potenciaKw)} kW`}
+          {grupo.potenciaAgoraKw === null ? null : `${fmt1(grupo.potenciaAgoraKw)} kW`}
         </Metrica>
         <Metrica rotulo="Gerado hoje">
-          {usina.energiaHojeKwh === null ? null : `${fmt1(usina.energiaHojeKwh)} kWh`}
+          {grupo.energiaHojeKwh === null ? null : `${fmt1(grupo.energiaHojeKwh)} kWh`}
         </Metrica>
-        <Metrica
-          rotulo="% do padrão"
-          dica={
-            usina.referencia
-              ? `Potência do último meio-dia contra a mediana de ${fmt1(usina.referencia.mediana)} kW da própria usina`
-              : "Menos de 5 leituras válidas de meio-dia: ainda sem padrão"
-          }
-        >
-          {usina.percentualDaReferencia === null ? null : (
-            <span className={usina.percentualDaReferencia <= 50 ? "text-destructive" : undefined}>
-              {usina.percentualDaReferencia}%
-            </span>
-          )}
-        </Metrica>
+        {unico ? (
+          <PercentualPadrao inversor={unico} />
+        ) : (
+          <Metrica rotulo="Inversores">{grupo.inversores.length}</Metrica>
+        )}
       </dl>
 
-      <CurvaDoDia usina={usina} horaAtual={horaAtual} />
+      <CurvaDoDia grupo={grupo} horaAtual={horaAtual} />
+
+      {!unico && (
+        <ul className="flex flex-col divide-y rounded-md border text-xs">
+          {grupo.inversores.map((inv) => (
+            <li key={inv.id} className="flex items-center gap-2 px-2 py-1.5">
+              <PontoStatus inversor={inv} />
+              <Link
+                href={`/monitoramento/${inv.id}`}
+                className="min-w-0 flex-1 truncate hover:underline"
+                title={inv.nome}
+              >
+                {nomeCurto(inv.nome, grupo.nome)}
+              </Link>
+              <span className="w-16 text-right tabular-nums">
+                {inv.agora?.potenciaKw == null ? "—" : `${fmt1(inv.agora.potenciaKw)} kW`}
+              </span>
+              <span className="w-20 text-right tabular-nums text-muted-foreground">
+                {inv.energiaHojeKwh === null ? "—" : `${fmt1(inv.energiaHojeKwh)} kWh`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <footer className="flex items-center justify-between gap-2 border-t pt-3 text-xs">
         {problemas > 0 ? (
           <Link
-            href={`/monitoramento/problemas#${usina.id}`}
+            href={`/monitoramento/problemas#${grupo.unidadeId}`}
             className="font-medium text-destructive hover:underline"
           >
-            {problemas} problema(s): {usina.problemas[0].titulo.toLowerCase()}
+            {problemas} problema(s): {grupo.problemas[0].titulo.toLowerCase()}
             {problemas > 1 ? " e mais" : ""} →
           </Link>
         ) : (
@@ -207,14 +231,40 @@ function CardUsina({ usina, horaAtual }: { usina: UsinaDoPainel; horaAtual: numb
   );
 }
 
+/** "Gouveia Eng Parnamirim - 04" dentro da usina "Gouveia Eng Parnamirim" vira "04". */
+function nomeCurto(nome: string, nomeDaUsina: string) {
+  if (!nome.toLowerCase().startsWith(nomeDaUsina.toLowerCase())) return nome;
+  const resto = nome.slice(nomeDaUsina.length).replace(/^[\s\-–_.#]+/, "").trim();
+  return resto ? `Inversor ${resto}` : nome;
+}
+
+function PercentualPadrao({ inversor }: { inversor: UsinaDoPainel }) {
+  return (
+    <Metrica
+      rotulo="% do padrão"
+      dica={
+        inversor.referencia
+          ? `Potência do último meio-dia contra a mediana de ${fmt1(inversor.referencia.mediana)} kW da própria usina`
+          : "Menos de 5 leituras válidas de meio-dia: ainda sem padrão"
+      }
+    >
+      {inversor.percentualDaReferencia === null ? null : (
+        <span className={inversor.percentualDaReferencia <= 50 ? "text-destructive" : undefined}>
+          {inversor.percentualDaReferencia}%
+        </span>
+      )}
+    </Metrica>
+  );
+}
+
 /** Status com texto sempre — a cor nunca é o único sinal. */
-function Status({ usina }: { usina: UsinaDoPainel }) {
-  if (!usina.agora) {
+function StatusInversor({ inversor }: { inversor: UsinaDoPainel }) {
+  if (!inversor.agora) {
     return (
       <span className="shrink-0 text-xs italic text-muted-foreground">sem leitura hoje</span>
     );
   }
-  const { online, atualizadoNaPlantaEm, hora } = usina.agora;
+  const { online, atualizadoNaPlantaEm, hora } = inversor.agora;
   return (
     <span
       className="flex shrink-0 flex-col items-end"
@@ -232,6 +282,51 @@ function Status({ usina }: { usina: UsinaDoPainel }) {
         {online ? "Online" : "Offline"}
       </Badge>
       <span className="mt-0.5 text-[10px] text-muted-foreground">às {hora}h</span>
+    </span>
+  );
+}
+
+function StatusGrupo({ grupo }: { grupo: UsinaAgrupada }) {
+  const total = grupo.inversores.length;
+  if (grupo.inversoresSemLeitura === total) {
+    return (
+      <span className="shrink-0 text-xs italic text-muted-foreground">sem leitura hoje</span>
+    );
+  }
+  const todosOnline = grupo.inversoresOnline === total;
+  return (
+    <span className="flex shrink-0 flex-col items-end">
+      <Badge variant={todosOnline ? "secondary" : "destructive"}>
+        <span
+          aria-hidden
+          className={cn("size-1.5 rounded-full", todosOnline ? "bg-emerald-500" : "bg-destructive")}
+        />
+        {grupo.inversoresOnline}/{total} online
+      </Badge>
+      {grupo.inversoresOffline > 0 && (
+        <span className="mt-0.5 text-[10px] text-destructive">
+          {grupo.inversoresOffline} offline
+        </span>
+      )}
+    </span>
+  );
+}
+
+function PontoStatus({ inversor }: { inversor: UsinaDoPainel }) {
+  const texto = !inversor.agora ? "sem leitura" : inversor.agora.online ? "online" : "offline";
+  return (
+    <span
+      title={texto}
+      className={cn(
+        "size-2 shrink-0 rounded-full",
+        !inversor.agora
+          ? "border border-muted-foreground/50"
+          : inversor.agora.online
+            ? "bg-emerald-500"
+            : "bg-destructive"
+      )}
+    >
+      <span className="sr-only">{texto}</span>
     </span>
   );
 }
@@ -256,12 +351,13 @@ function Metrica({
 }
 
 /**
- * Potência hora a hora, das 06h às 18h. Hora sem coleta fica vazia (tracejada),
- * nunca em zero: zero seria lido como usina parada. Offline em vermelho.
+ * Potência da usina (soma dos inversores) hora a hora, das 06h às 18h. Hora sem
+ * coleta fica tracejada, nunca em zero: zero seria lido como usina parada. Hora
+ * com algum inversor offline fica em vermelho.
  */
-function CurvaDoDia({ usina, horaAtual }: { usina: UsinaDoPainel; horaAtual: number }) {
-  const porHora = new Map(usina.curvaHoje.map((l) => [l.hora, l]));
-  const maior = Math.max(0.1, ...usina.curvaHoje.map((l) => l.potenciaKw ?? 0));
+function CurvaDoDia({ grupo, horaAtual }: { grupo: UsinaAgrupada; horaAtual: number }) {
+  const porHora = new Map(grupo.curvaHoje.map((l) => [l.hora, l]));
+  const maior = Math.max(0.1, ...grupo.curvaHoje.map((l) => l.potenciaKw ?? 0));
   const horas: number[] = [];
   for (let h = HORA_INICIO_COLETA_HORARIA; h <= HORA_FIM_COLETA_HORARIA; h++) horas.push(h);
 
@@ -282,8 +378,9 @@ function CurvaDoDia({ usina, horaAtual }: { usina: UsinaDoPainel; horaAtual: num
               title={
                 !l
                   ? `${h}h: sem coleta`
-                  : `${h}h · ${l.online ? "online" : "offline"} · ` +
-                    (valor === null ? "sem dado" : `${fmt1(valor)} kW`)
+                  : `${h}h · ` +
+                    (valor === null ? "sem dado" : `${fmt1(valor)} kW`) +
+                    (l.offline ? ` · ${l.offline} de ${l.inversores} inversor(es) offline` : "")
               }
             >
               <div
@@ -291,9 +388,9 @@ function CurvaDoDia({ usina, horaAtual }: { usina: UsinaDoPainel; horaAtual: num
                   "w-full rounded-t-[2px]",
                   !l || valor === null
                     ? "h-full border border-dashed border-muted-foreground/25"
-                    : l.online
-                      ? "bg-primary"
-                      : "bg-destructive"
+                    : l.offline
+                      ? "bg-destructive"
+                      : "bg-primary"
                 )}
                 style={l && valor !== null ? { height: `${altura}%` } : undefined}
               />

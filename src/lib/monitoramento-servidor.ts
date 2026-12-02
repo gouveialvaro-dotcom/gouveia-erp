@@ -106,12 +106,19 @@ export type AlertaDoPainel = {
   clienteId: string;
 };
 
+/**
+ * Um INVERSOR: uma planta do iSolarCloud (ps_id). O nome do tipo ficou de antes
+ * de uma UC poder ter vários — a usina, para a tela, é UsinaAgrupada.
+ */
 export type UsinaDoPainel = {
   id: string;
   nome: string;
   cliente: string;
   clienteId: string;
   unidade: string;
+  unidadeId: string;
+  /** Apelido da UC, quando cadastrado — nome preferido da usina agrupada. */
+  unidadeApelido: string | null;
   potenciaInstaladaKwp: number | null;
   /** Divergência entre o cadastro e o que a API informa, quando existe. */
   potenciaIsolarKwp: number | null;
@@ -154,6 +161,29 @@ export type ProblemaDaUsina = {
   desde: string | null;
   /** Presente quando o problema é um alerta aberto — permite agir sobre ele. */
   alerta: AlertaDoPainel | null;
+  /** Inversor de onde veio, quando a usina tem mais de um. */
+  inversor: string | null;
+};
+
+/** Uma USINA = uma unidade geradora, com um ou mais inversores. */
+export type UsinaAgrupada = {
+  unidadeId: string;
+  nome: string;
+  cliente: string;
+  unidade: string;
+  potenciaInstaladaKwp: number | null;
+  situacaoPlano: SituacaoManutencao;
+  inversores: UsinaDoPainel[];
+  inversoresOnline: number;
+  inversoresOffline: number;
+  inversoresSemLeitura: number;
+  /** Soma dos inversores com leitura; null se nenhum tem. */
+  potenciaAgoraKw: number | null;
+  energiaHojeKwh: number | null;
+  /** Potência somada por hora, só nas horas com leitura de algum inversor. */
+  curvaHoje: { hora: number; potenciaKw: number | null; offline: number; inversores: number }[];
+  problemas: ProblemaDaUsina[];
+  falhasAtivas: (FalhaAtiva & { inversor: string })[];
 };
 
 export type LeituraHoraria = {
@@ -187,7 +217,10 @@ function paraLeituraHoraria(l: {
 }
 
 export type Painel = {
+  /** Inversores (plantas do iSolarCloud), um por linha de UsinaMonitorada. */
   usinas: UsinaDoPainel[];
+  /** Usinas (unidades geradoras), com os inversores dentro. */
+  grupos: UsinaAgrupada[];
   alertas: AlertaDoPainel[];
   /** Coleta mais recente entre todas as usinas — o carimbo do topo da tela. */
   atualizadoEm: string | null;
@@ -202,7 +235,7 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
 
   const usinas = usinasData ?? [];
   if (!usinas.length) {
-    return { usinas: [], alertas: [], atualizadoEm: null, hoje };
+    return { usinas: [], grupos: [], alertas: [], atualizadoEm: null, hoje };
   }
 
   const ids = usinas.map((u) => u.id);
@@ -300,6 +333,8 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
       cliente: usina.cliente?.razaoSocial ?? "—",
       clienteId: usina.cliente?.id ?? "",
       unidade: usina.unidade?.apelido?.trim() || usina.unidade?.numero || "—",
+      unidadeId: usina.unidade?.id ?? usina.id,
+      unidadeApelido: usina.unidade?.apelido?.trim() || null,
       // A fonte de verdade da potência instalada é o cadastro da UC, não a API.
       potenciaInstaladaKwp: usina.unidade?.potenciaKwp ?? null,
       potenciaIsolarKwp: usina.potenciaIsolarKwp,
@@ -372,7 +407,13 @@ export async function carregarPainel(hoje = dataRefBrasil()): Promise<Painel> {
       .sort()
       .at(-1) ?? null;
 
-  return { usinas: painelUsinas, alertas: abertos, atualizadoEm, hoje };
+  return {
+    usinas: painelUsinas,
+    grupos: agruparPorUsina(painelUsinas),
+    alertas: abertos,
+    atualizadoEm,
+    hoje,
+  };
 }
 
 const GRAVIDADE_PROBLEMA: Record<ProblemaDaUsina["tipo"], number> = {
@@ -401,6 +442,7 @@ function problemasDaUsina(
     detalhe: a.mensagem,
     desde: a.abertoEm,
     alerta: a,
+    inversor: null,
   }));
 
   const temAlertaDeComunicacao = alertas.some((a) => a.tipo === "sem_comunicacao");
@@ -412,6 +454,7 @@ function problemasDaUsina(
       detalhe: `Sem atualizar no iSolarCloud na coleta das ${usina.agora.hora}h. Vira alerta a partir das ${HORA_MINIMA_ALERTA_OFFLINE}h se continuar assim.`,
       desde: usina.agora.atualizadoNaPlantaEm,
       alerta: null,
+      inversor: null,
     });
   }
 
@@ -425,10 +468,109 @@ function problemasDaUsina(
         "Nenhuma coleta horária gravada hoje. Pode ser falha da coleta (API, cron) ou a usina não estar na conta do iSolarCloud — não é, por si só, usina parada.",
       desde: null,
       alerta: null,
+      inversor: null,
     });
   }
 
   return problemas.sort((a, b) => a.gravidade - b.gravidade);
+}
+
+// --- Agrupamento por usina ----------------------------------------------
+
+/**
+ * Junta os inversores da mesma unidade geradora. No iSolarCloud cada inversor
+ * costuma ser uma planta própria; para quem olha o painel, a usina é a UC.
+ */
+export function agruparPorUsina(inversores: UsinaDoPainel[]): UsinaAgrupada[] {
+  const porUc = new Map<string, UsinaDoPainel[]>();
+  for (const inv of inversores) {
+    const lista = porUc.get(inv.unidadeId) ?? [];
+    lista.push(inv);
+    porUc.set(inv.unidadeId, lista);
+  }
+
+  return [...porUc.values()].map((lista) => {
+    lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }));
+    const primeiro = lista[0];
+    const varios = lista.length > 1;
+
+    const comPotencia = lista.filter((i) => i.agora?.potenciaKw != null);
+    const comEnergia = lista.filter((i) => i.energiaHojeKwh !== null);
+
+    const horas = new Map<number, { soma: number; medidos: number; offline: number; inversores: number }>();
+    for (const inv of lista) {
+      for (const l of inv.curvaHoje) {
+        const h = horas.get(l.hora) ?? { soma: 0, medidos: 0, offline: 0, inversores: 0 };
+        h.inversores++;
+        if (!l.online) h.offline++;
+        if (l.potenciaKw !== null) {
+          h.soma += l.potenciaKw;
+          h.medidos++;
+        }
+        horas.set(l.hora, h);
+      }
+    }
+
+    // Plano a vencer é do cliente, não do inversor: aparece uma vez só.
+    const problemas: ProblemaDaUsina[] = [];
+    let planoJaListado = false;
+    for (const inv of lista) {
+      for (const p of inv.problemas) {
+        if (p.tipo === "plano_a_vencer") {
+          if (planoJaListado) continue;
+          planoJaListado = true;
+          problemas.push(p);
+          continue;
+        }
+        problemas.push({ ...p, inversor: varios ? inv.nome : null });
+      }
+    }
+    problemas.sort((a, b) => a.gravidade - b.gravidade);
+
+    return {
+      unidadeId: primeiro.unidadeId,
+      nome: primeiro.unidadeApelido ?? (varios ? nomeComum(lista.map((i) => i.nome)) : primeiro.nome),
+      cliente: primeiro.cliente,
+      unidade: primeiro.unidade,
+      potenciaInstaladaKwp: primeiro.potenciaInstaladaKwp,
+      situacaoPlano: primeiro.situacaoPlano,
+      inversores: lista,
+      inversoresOnline: lista.filter((i) => i.agora?.online).length,
+      inversoresOffline: lista.filter((i) => i.agora && !i.agora.online).length,
+      inversoresSemLeitura: lista.filter((i) => !i.agora).length,
+      potenciaAgoraKw: comPotencia.length
+        ? comPotencia.reduce((s, i) => s + (i.agora?.potenciaKw ?? 0), 0)
+        : null,
+      energiaHojeKwh: comEnergia.length
+        ? comEnergia.reduce((s, i) => s + (i.energiaHojeKwh ?? 0), 0)
+        : null,
+      curvaHoje: [...horas.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([hora, h]) => ({
+          hora,
+          potenciaKw: h.medidos ? h.soma : null,
+          offline: h.offline,
+          inversores: h.inversores,
+        })),
+      problemas,
+      falhasAtivas: lista.flatMap((inv) => inv.falhasAtivas.map((f) => ({ ...f, inversor: inv.nome }))),
+    };
+  });
+}
+
+/**
+ * Nome da usina a partir dos nomes dos inversores quando a UC não tem apelido:
+ * "Gouveia Eng Parnamirim - 01" e "- 04" viram "Gouveia Eng Parnamirim".
+ */
+export function nomeComum(nomes: string[]) {
+  let prefixo = nomes[0];
+  for (const n of nomes.slice(1)) {
+    let i = 0;
+    while (i < prefixo.length && i < n.length && prefixo[i].toLowerCase() === n[i].toLowerCase()) i++;
+    prefixo = prefixo.slice(0, i);
+  }
+  const limpo = prefixo.replace(/[\s\-–_.#0-9]+$/, "").trim();
+  return limpo.length >= 4 ? limpo : nomes[0];
 }
 
 // --- Usinas inativas ------------------------------------------------------
@@ -496,6 +638,8 @@ export type DetalheUsina = {
   alertas: AlertaDoPainel[];
   /** Leituras horárias de hoje, da primeira para a última hora. */
   curvaHoje: LeituraHoraria[];
+  /** Outros inversores (plantas) da mesma unidade geradora. */
+  outrosInversores: { id: string; nome: string; ativo: boolean }[];
 };
 
 export async function carregarDetalheUsina(
@@ -520,6 +664,7 @@ export async function carregarDetalheUsina(
     { data: alertasData },
     { data: anoPassado },
     { data: curvaData },
+    { data: irmaosData },
   ] =
     await Promise.all([
       supabase
@@ -560,6 +705,11 @@ export async function carregarDetalheUsina(
         .eq("usinaMonitoradaId", id)
         .eq("dataRef", hoje)
         .order("hora", { ascending: true }),
+      supabase
+        .from("UsinaMonitorada")
+        .select("id, apelido, nomeIsolar, ativo")
+        .eq("unidadeConsumidoraId", usina.unidade?.id ?? "")
+        .neq("id", id),
     ]);
 
   const leituras = leiturasData ?? [];
@@ -619,6 +769,9 @@ export async function carregarDetalheUsina(
     energiaMesAnoAnteriorKwh,
     falhas: falhasData ?? [],
     curvaHoje: (curvaData ?? []).map(paraLeituraHoraria),
+    outrosInversores: (irmaosData ?? [])
+      .map((i) => ({ id: i.id, nome: nomeDaUsina(i), ativo: i.ativo }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true })),
     alertas: alertas.map((a) => ({
       id: a.id,
       tipo: a.tipo,
