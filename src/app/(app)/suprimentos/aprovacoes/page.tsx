@@ -57,7 +57,7 @@ export default async function PaginaAprovacoes() {
       niveisEmAberto(
         r.nivelAlcada,
         daRodada.map((a) => a.nivel)
-      ).some((n) => contexto.tem(PAPEL_DO_NIVEL[n]));
+      ).some((n) => contexto.temPapel(PAPEL_DO_NIVEL[n]));
     return { r, faltam, minha };
   });
   const minhasPendentes = linhas.filter((l) => l.minha);

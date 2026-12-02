@@ -44,6 +44,7 @@ export async function carregarPedido(id: string) {
         quantidadeDevolvida: Number(i.quantidadeDevolvida),
       })),
     valorItens: Number(p.valorItens),
+    valorDesconto: Number(p.valorDesconto),
     valorFrete: Number(p.valorFrete),
     valorDifal: Number(p.valorDifal),
     valorTotal: Number(p.valorTotal),

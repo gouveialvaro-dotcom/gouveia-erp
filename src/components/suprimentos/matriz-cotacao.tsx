@@ -40,7 +40,16 @@ export type CotacaoMatriz = CotacaoParaCalculo & {
   temAutorizacao: boolean;
 };
 
-type ItemMatriz = { id: string; ordem: number; descricao: string; quantidade: number; unidade: string };
+type ItemMatriz = {
+  id: string;
+  ordem: number;
+  descricao: string;
+  quantidade: number;
+  unidade: string;
+  /** Tirado da compra na aprovação parcial. */
+  recusado?: boolean;
+  motivoRecusa?: string | null;
+};
 
 // Comparativo lado a lado: uma coluna por fornecedor, menor preço de cada item
 // em verde. Com `editavel`, clicar num preço escolhe aquele fornecedor para o
@@ -70,13 +79,15 @@ export function MatrizCotacao({
   const [salvo, setSalvo] = useState(false);
   const [gravando, iniciar] = useTransition();
 
-  const menores = useMemo(() => menoresPrecos(itens, cotacoes), [itens, cotacoes]);
+  // Itens recusados na aprovação aparecem riscados e ficam fora das contas.
+  const ativos = useMemo(() => itens.filter((i) => !i.recusado), [itens]);
+  const menores = useMemo(() => menoresPrecos(ativos, cotacoes), [ativos, cotacoes]);
   const resumo = resumoEscolha(itens, cotacoes, escolhas);
-  const alterado = itens.some((i) => (escolhas[i.id] ?? null) !== (escolhasIniciais[i.id] ?? null));
+  const alterado = ativos.some((i) => (escolhas[i.id] ?? null) !== (escolhasIniciais[i.id] ?? null));
 
   // Referência para a decisão unificada × dividida: a cotação completa mais barata.
   const melhorUnica = cotacoes
-    .map((c) => ({ c, ...subtotalCotacao(c, itens) }))
+    .map((c) => ({ c, ...subtotalCotacao(c, ativos) }))
     .filter((x) => x.completa)
     .sort((a, b) => a.total - b.total)[0];
 
@@ -137,15 +148,25 @@ export function MatrizCotacao({
           </thead>
           <tbody>
             {itens.map((item) => (
-              <tr key={item.id} className="border-b">
+              <tr key={item.id} className={cn("border-b", item.recusado && "bg-muted/30")}>
                 <td className="sticky left-0 z-10 bg-card p-2 align-top">
                   <span className="text-muted-foreground mr-1">{item.ordem}.</span>
-                  {item.descricao}
+                  <span className={cn(item.recusado && "text-muted-foreground line-through")}>{item.descricao}</span>
                   <span className="block text-xs text-muted-foreground">
                     {item.quantidade.toLocaleString("pt-BR")} {item.unidade}
                   </span>
+                  {item.recusado && (
+                    <span className="block text-xs text-destructive">
+                      Recusado na aprovação{item.motivoRecusa ? `: ${item.motivoRecusa}` : ""}
+                    </span>
+                  )}
                 </td>
-                {cotacoes.map((c) => {
+                {item.recusado ? (
+                  <td colSpan={cotacoes.length} className="p-2 align-top text-xs text-muted-foreground">
+                    Fora desta compra.
+                  </td>
+                ) : (
+                  cotacoes.map((c) => {
                   const preco = c.precos[item.id];
                   if (!preco) {
                     return (
@@ -198,14 +219,19 @@ export function MatrizCotacao({
                       )}
                     </td>
                   );
-                })}
+                  })
+                )}
               </tr>
             ))}
           </tbody>
           <tfoot className="text-xs">
             {(
               [
-                ["Itens cotados", (c: CotacaoMatriz) => moeda(subtotalCotacao(c, itens).valorItens)],
+                ["Itens cotados", (c: CotacaoMatriz) => moeda(subtotalCotacao(c, ativos).valorItens)],
+                [
+                  "Desconto total",
+                  (c: CotacaoMatriz) => (c.valorDesconto > 0 ? `− ${moeda(c.valorDesconto)}` : "—"),
+                ],
                 [
                   "Frete",
                   (c: CotacaoMatriz) =>
@@ -259,7 +285,7 @@ export function MatrizCotacao({
             <tr className="bg-muted/40 text-sm font-semibold">
               <td className="sticky left-0 z-10 bg-muted/40 p-2">Total da cotação</td>
               {cotacoes.map((c) => {
-                const s = subtotalCotacao(c, itens);
+                const s = subtotalCotacao(c, ativos);
                 return (
                   <td key={c.id} className="p-2 tabular-nums">
                     {moeda(s.total)}
@@ -290,7 +316,8 @@ export function MatrizCotacao({
                     </span>
                   </span>
                   <span className="tabular-nums text-muted-foreground">
-                    {moeda(f.valorItens)} + frete {moeda(f.valorFrete)}
+                    {moeda(f.valorItens)}
+                    {f.valorDesconto > 0 ? ` − desconto ${moeda(f.valorDesconto)}` : ""} + frete {moeda(f.valorFrete)}
                     {f.valorDifal > 0 ? ` + DIFAL ${moeda(f.valorDifal)}` : ""} ={" "}
                     <span className="font-medium text-foreground">{moeda(f.total)}</span>
                   </span>
@@ -300,7 +327,8 @@ export function MatrizCotacao({
           )}
           {resumo.fornecedores.length > 1 && (
             <span className="text-xs text-muted-foreground">
-              Compra dividida: cada fornecedor entra com o frete e o DIFAL dele.
+              Compra dividida: cada fornecedor entra com o frete e o DIFAL dele, e o desconto na proporção
+              dos itens que ficaram com ele.
             </span>
           )}
           {resumo.semVencedor > 0 && (
@@ -334,7 +362,7 @@ export function MatrizCotacao({
 
       {editavel && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={() => mudar(escolhaMenorPreco(itens, cotacoes))}>
+          <Button type="button" variant="outline" onClick={() => mudar({ ...escolhas, ...escolhaMenorPreco(itens, cotacoes) })}>
             Menor preço por item
           </Button>
           <Button type="button" onClick={salvar} disabled={gravando || !alterado}>

@@ -8,7 +8,7 @@ export async function carregarCotacoes(requisicaoId: string) {
     supabase
       .from("RequisicaoItem")
       .select(
-        "id, ordem, descricao, quantidade, unidade, especificacao, produtoId, cotacaoItemVencedorId, produto:Produto(descricao, unidade)"
+        "id, ordem, descricao, quantidade, unidade, especificacao, produtoId, cotacaoItemVencedorId, recusadoEm, motivoRecusa, produto:Produto(descricao, unidade)"
       )
       .eq("requisicaoId", requisicaoId)
       .order("ordem"),
@@ -21,13 +21,18 @@ export async function carregarCotacoes(requisicaoId: string) {
       .order("criadoEm"),
   ]);
 
-  const itens = (itensBrutos ?? []).map((i) => ({ ...i, quantidade: Number(i.quantidade) }));
+  const itens = (itensBrutos ?? []).map((i) => ({
+    ...i,
+    quantidade: Number(i.quantidade),
+    recusado: Boolean(i.recusadoEm),
+  }));
 
   const cotacoes: CotacaoMatriz[] = (cotacoesBrutas ?? []).map((c) => ({
     id: c.id,
     fornecedor: c.fornecedor?.nomeFantasia || c.fornecedor?.razaoSocial || "Fornecedor",
     valorFrete: Number(c.valorFrete),
     valorDifal: c.incideDifal ? Number(c.valorDifal) : 0,
+    valorDesconto: Number(c.valorDesconto),
     precos: Object.fromEntries(
       c.precos.map((p) => [p.requisicaoItemId, { cotacaoItemId: p.id, precoUnitario: Number(p.precoUnitario) }])
     ),

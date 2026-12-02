@@ -25,8 +25,11 @@ export type AbaSuprimentos = keyof typeof PAPEIS_DA_ABA;
 //
 // A matriz de permissoes.ts só diz quem entra no módulo (todo mundo). Quem
 // cota, aprova ou recebe sai dos papéis em PapelUsuarioSuprimentos. O admin
-// do sistema passa em qualquer checagem de papel: é quem configura os papéis e
-// precisa conseguir destravar o fluxo se alguém sair da empresa.
+// do sistema passa nas checagens de papel (é quem configura os papéis e
+// precisa conseguir destravar o fluxo se alguém sair da empresa) — menos na
+// aprovação: a alçada de Gerência e Diretoria é controle, e quem aprova é só
+// quem tem o papel (temPapel / exigirPapelAprovador). O admin que precisar
+// aprovar se dá o papel em Suprimentos → Configuração.
 
 export async function papeisDoUsuario(usuarioId: string) {
   const { data } = await supabase
@@ -54,6 +57,8 @@ export async function contextoSuprimentos() {
   const ehAdmin = perfil === "admin";
 
   const tem = (...exigidos: PapelSuprimentos[]) => temAlgum(papeis, ehAdmin, exigidos);
+  /** Sem a exceção do admin: para decidir aprovações. */
+  const temPapel = (...exigidos: PapelSuprimentos[]) => temAlgum(papeis, false, exigidos);
 
   const veAba = (aba: AbaSuprimentos) => tem(...PAPEIS_DA_ABA[aba]);
   /** Para a página de uma aba: sem o papel, volta para Requisições. */
@@ -70,6 +75,7 @@ export async function contextoSuprimentos() {
     papeis,
     ehAdmin,
     tem,
+    temPapel,
     // Quem trabalha o fluxo enxerga todas as requisições; o requisitante
     // comum, só as próprias.
     veTodasRequisicoes: tem("comprador", "aprovador_gerencia", "aprovador_diretoria", "recebedor"),
@@ -95,6 +101,18 @@ export async function exigirPapelSuprimentos(...exigidos: PapelSuprimentos[]) {
   }
 
   return { ...contexto, papeis, ehAdmin };
+}
+
+/**
+ * Para decidir aprovações e voltar compra aprovada para a cotação: exige o
+ * papel de verdade, sem a exceção do admin.
+ */
+export async function exigirPapelAprovador(papel: PapelSuprimentos) {
+  const contexto = await exigirPapelSuprimentos();
+  if (!contexto.papeis.has(papel)) {
+    throw new ApiAuthError(403, "Você não tem o papel de aprovador neste nível em Suprimentos.");
+  }
+  return contexto;
 }
 
 /** Configuração do módulo (papéis, alçadas, empresas): só o admin do sistema. */

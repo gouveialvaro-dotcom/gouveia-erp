@@ -4,10 +4,16 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { supabase } from "@/lib/supabase";
-import { exigirPermissao } from "@/lib/api-auth";
+import { ApiAuthError, exigirPermissao } from "@/lib/api-auth";
 import { podeEscrever, type Perfil } from "@/lib/permissoes";
 import { chaveTelefone } from "@/lib/pos-venda-whatsapp";
-import { cadastrosConfiguraveis, chaveCadastro, modulosDoPerfil } from "@/lib/modulos-menu";
+import {
+  CHAVE_GESTAO_USUARIOS,
+  cadastrosConfiguraveis,
+  chaveCadastro,
+  modulosDoPerfil,
+} from "@/lib/modulos-menu";
+import { exigirGestaoUsuarios } from "@/lib/modulos-visiveis";
 import type { EstadoExclusao } from "@/components/ui/botao-excluir";
 
 const ROTA = "/administracao";
@@ -15,6 +21,21 @@ const ROTA = "/administracao";
 // `ok` existe para o diálogo de novo usuário saber que pode se fechar — a
 // action não redireciona, só revalida a lista no lugar.
 export type EstadoFormUsuario = { erro?: string; ok?: boolean } | undefined;
+
+// Gestão de usuários: o admin, ou quem o admin liberou em Módulos (ver
+// CHAVE_GESTAO_USUARIOS). Quem só tem a liberação cuida dos demais usuários,
+// mas não cria nem edita administradores — senão poderia se promover.
+const SO_ADMIN = "Só um administrador pode mexer em usuários administradores.";
+
+async function ehAdministrador(usuarioId: string) {
+  const { data } = await supabase.from("Usuario").select("perfil").eq("id", usuarioId).maybeSingle();
+  return data?.perfil === "admin";
+}
+
+function mensagemAcesso(erro: unknown) {
+  if (erro instanceof ApiAuthError) return erro.message;
+  throw erro;
+}
 
 // notificaPosVenda saiu daqui: o destinatário do aviso de pós-venda deixou de
 // ser escolhido usuário a usuário e passou a ser derivado do próprio chamado —
@@ -43,7 +64,12 @@ export async function atualizarUsuario(
   _estado: EstadoFormUsuario,
   formData: FormData
 ): Promise<EstadoFormUsuario> {
-  await exigirPermissao("administracao", "escrita");
+  let ehAdmin: boolean;
+  try {
+    ({ ehAdmin } = await exigirGestaoUsuarios());
+  } catch (erro) {
+    return { erro: mensagemAcesso(erro) };
+  }
 
   const marcado = (campo: string) =>
     formData.get(campo) === "on" || formData.get(campo) === "true";
@@ -64,6 +90,10 @@ export async function atualizarUsuario(
   // programação e a mensagem sairia para lugar nenhum.
   if (dados.data.telefone && !chaveTelefone(dados.data.telefone)) {
     return { erro: "WhatsApp inválido. Informe DDD + número." };
+  }
+
+  if (!ehAdmin && (dados.data.perfil === "admin" || (await ehAdministrador(usuarioId)))) {
+    return { erro: SO_ADMIN };
   }
 
   // Rebaixar ou desativar o último administrador ativo tranca todo mundo para
@@ -125,7 +155,12 @@ export async function criarUsuario(
   _estado: EstadoFormUsuario,
   formData: FormData
 ): Promise<EstadoFormUsuario> {
-  await exigirPermissao("administracao", "escrita");
+  let ehAdmin: boolean;
+  try {
+    ({ ehAdmin } = await exigirGestaoUsuarios());
+  } catch (erro) {
+    return { erro: mensagemAcesso(erro) };
+  }
 
   const marcado = (campo: string) =>
     formData.get(campo) === "on" || formData.get(campo) === "true";
@@ -147,6 +182,8 @@ export async function criarUsuario(
   if (dados.data.telefone && !chaveTelefone(dados.data.telefone)) {
     return { erro: "WhatsApp inválido. Informe DDD + número." };
   }
+
+  if (!ehAdmin && dados.data.perfil === "admin") return { erro: SO_ADMIN };
 
   const senhaHash = await bcrypt.hash(dados.data.senha, 10);
 
@@ -178,7 +215,13 @@ export async function excluirUsuario(
   _estado: EstadoExclusao,
   formData: FormData
 ): Promise<EstadoExclusao> {
-  const { usuarioId: eu } = await exigirPermissao("administracao", "escrita");
+  let eu: string;
+  let ehAdmin: boolean;
+  try {
+    ({ usuarioId: eu, ehAdmin } = await exigirGestaoUsuarios());
+  } catch (erro) {
+    return { erro: mensagemAcesso(erro) };
+  }
 
   const alvoId = String(formData.get("usuarioId") ?? "");
   if (!alvoId) return { erro: "Usuário não informado." };
@@ -196,6 +239,7 @@ export async function excluirUsuario(
     .maybeSingle();
 
   if (!alvo) return { erro: "Usuário não encontrado." };
+  if (!ehAdmin && alvo.perfil === "admin") return { erro: SO_ADMIN };
 
   // Mesmo motivo de atualizarUsuario: sem admin ativo ninguém volta a esta tela.
   if (alvo.perfil === "admin" && alvo.ativo) {
@@ -316,7 +360,13 @@ export async function redefinirSenhaUsuario(
   _estado: EstadoSenha,
   formData: FormData
 ): Promise<EstadoSenha> {
-  const { usuarioId: eu } = await exigirPermissao("administracao", "escrita");
+  let eu: string;
+  let ehAdmin: boolean;
+  try {
+    ({ usuarioId: eu, ehAdmin } = await exigirGestaoUsuarios());
+  } catch (erro) {
+    return { erro: mensagemAcesso(erro) };
+  }
 
   // A própria senha se troca pelo cartão "Minha senha", que exige a atual.
   // Aceitar o atalho aqui seria abrir mão dessa prova sem ganhar nada: quem
@@ -336,11 +386,12 @@ export async function redefinirSenhaUsuario(
 
   const { data: alvo } = await supabase
     .from("Usuario")
-    .select("id")
+    .select("id, perfil")
     .eq("id", usuarioId)
     .maybeSingle();
 
   if (!alvo) return { erro: "Usuário não encontrado." };
+  if (!ehAdmin && alvo.perfil === "admin") return { erro: SO_ADMIN };
 
   const senhaHash = await bcrypt.hash(dados.data.novaSenha, 10);
 
@@ -358,22 +409,29 @@ export async function redefinirSenhaUsuario(
 // Do que o perfil já dá, guarda-se o contrário — o que ficou desmarcado —, para
 // que um módulo novo apareça para todos até alguém decidir escondê-lo. Os
 // cadastros sem módulo de perfil (Centros de custo) são guardados como
-// liberados. Chaves de fora da lista são ignoradas.
+// liberados, assim como a gestão de usuários — que só o admin concede. Chaves
+// de fora da lista são ignoradas.
 export async function atualizarModulosUsuario(
   usuarioId: string,
   _estado: EstadoFormUsuario,
   formData: FormData
 ): Promise<EstadoFormUsuario> {
-  await exigirPermissao("administracao", "escrita");
+  let ehAdmin: boolean;
+  try {
+    ({ ehAdmin } = await exigirGestaoUsuarios());
+  } catch (erro) {
+    return { erro: mensagemAcesso(erro) };
+  }
 
   const { data: usuario } = await supabase
     .from("Usuario")
-    .select("id, perfil")
+    .select("id, perfil, modulosLiberados")
     .eq("id", usuarioId)
     .maybeSingle();
   if (!usuario) return { erro: "Usuário não encontrado." };
 
   const perfil = usuario.perfil as Perfil;
+  if (!ehAdmin && perfil === "admin") return { erro: SO_ADMIN };
   const marcados = new Set(formData.getAll("modulo").map(String));
   const cadastros = cadastrosConfiguraveis(perfil);
   const ocultos = [
@@ -384,6 +442,10 @@ export async function atualizarModulosUsuario(
     .filter((c) => !c.modulo && perfil !== "admin")
     .map((c) => chaveCadastro(c.tipo))
     .filter((chave) => marcados.has(chave));
+  // Gestão de usuários: só o admin muda; para os demais, fica como estava.
+  const tinhaGestao = (usuario.modulosLiberados ?? []).includes(CHAVE_GESTAO_USUARIOS);
+  const gestao = perfil !== "admin" && (ehAdmin ? marcados.has(CHAVE_GESTAO_USUARIOS) : tinhaGestao);
+  if (gestao) liberados.push(CHAVE_GESTAO_USUARIOS);
 
   const { error } = await supabase
     .from("Usuario")

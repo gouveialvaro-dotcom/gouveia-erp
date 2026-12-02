@@ -8,6 +8,8 @@ export type CotacaoParaCalculo = {
   fornecedor: string;
   valorFrete: number;
   valorDifal: number;
+  /** Desconto total que o fornecedor dá no valor final da nota. */
+  valorDesconto: number;
   /** requisicaoItemId → preço cotado. Item ausente = fornecedor não cotou. */
   precos: Record<string, { cotacaoItemId: string; precoUnitario: number }>;
 };
@@ -15,12 +17,34 @@ export type CotacaoParaCalculo = {
 export type ItemParaCalculo = {
   id: string;
   quantidade: number;
+  /** Tirado na aprovação: fica fora da escolha e do total. */
+  recusado?: boolean;
 };
 
 export const centavos = (valor: number) => Math.round(valor * 100) / 100;
 
 export function totalLinha(quantidade: number, precoUnitario: number) {
   return centavos(quantidade * precoUnitario);
+}
+
+/** Valor de tudo o que o fornecedor cotou (base do desconto proporcional). */
+function valorCotado(cotacao: CotacaoParaCalculo, itens: ItemParaCalculo[]) {
+  let valor = 0;
+  for (const item of itens) {
+    const preco = cotacao.precos[item.id];
+    if (preco) valor += totalLinha(item.quantidade, preco.precoUnitario);
+  }
+  return centavos(valor);
+}
+
+/**
+ * Desconto que vale para uma parte dos itens da cotação: proporcional ao valor
+ * escolhido sobre o valor cotado. Comprando tudo do fornecedor, é o desconto
+ * inteiro. O banco faz a mesma conta (suprimentos_desconto_aplicado).
+ */
+export function descontoAplicado(desconto: number, valorEscolhido: number, valorCotadoTotal: number) {
+  if (desconto <= 0 || valorCotadoTotal <= 0) return 0;
+  return Math.min(valorEscolhido, centavos((desconto * valorEscolhido) / valorCotadoTotal));
 }
 
 /** Subtotal dos itens que o fornecedor cotou, e se ele cotou todos. */
@@ -33,10 +57,13 @@ export function subtotalCotacao(cotacao: CotacaoParaCalculo, itens: ItemParaCalc
     cotados++;
     valor += totalLinha(item.quantidade, preco.precoUnitario);
   }
+  const valorItens = centavos(valor);
+  const desconto = Math.min(valorItens, cotacao.valorDesconto);
   return {
-    valorItens: centavos(valor),
+    valorItens,
+    valorDesconto: desconto,
     completa: cotados === itens.length,
-    total: centavos(valor + cotacao.valorFrete + cotacao.valorDifal),
+    total: centavos(valorItens - desconto + cotacao.valorFrete + cotacao.valorDifal),
   };
 }
 
@@ -62,7 +89,9 @@ export function menoresPrecos(itens: ItemParaCalculo[], cotacoes: CotacaoParaCal
 /**
  * Total da compra escolhida. Cada fornecedor que levar pelo menos um item entra
  * com o frete e o DIFAL inteiros da cotação dele — dividir a compra pode baratear
- * os itens e encarecer o frete, e a alçada olha o valor que sai do caixa.
+ * os itens e encarecer o frete, e a alçada olha o valor que sai do caixa. O
+ * desconto entra na proporção dos itens escolhidos dele. Itens recusados na
+ * aprovação ficam de fora.
  */
 export function resumoEscolha(
   itens: ItemParaCalculo[],
@@ -74,6 +103,7 @@ export function resumoEscolha(
   let semVencedor = 0;
 
   for (const item of itens) {
+    if (item.recusado) continue;
     const escolhido = escolhas[item.id];
     const cotacao = escolhido
       ? cotacoes.find((c) => c.precos[item.id]?.cotacaoItemId === escolhido)
@@ -93,14 +123,16 @@ export function resumoEscolha(
     .map((c) => {
       const parcial = porCotacao.get(c.id)!;
       const valorItens = centavos(parcial.valorItens);
+      const valorDesconto = descontoAplicado(c.valorDesconto, valorItens, valorCotado(c, itens));
       return {
         cotacaoId: c.id,
         fornecedor: c.fornecedor,
         itens: parcial.itens,
         valorItens,
+        valorDesconto,
         valorFrete: c.valorFrete,
         valorDifal: c.valorDifal,
-        total: centavos(valorItens + c.valorFrete + c.valorDifal),
+        total: centavos(valorItens - valorDesconto + c.valorFrete + c.valorDifal),
       };
     });
 
@@ -116,6 +148,7 @@ export function escolhaMenorPreco(itens: ItemParaCalculo[], cotacoes: CotacaoPar
   const menores = menoresPrecos(itens, cotacoes);
   const escolhas: Record<string, string | null> = {};
   for (const item of itens) {
+    if (item.recusado) continue;
     const cotacaoId = [...(menores.get(item.id) ?? [])][0];
     const cotacao = cotacoes.find((c) => c.id === cotacaoId);
     escolhas[item.id] = cotacao?.precos[item.id]?.cotacaoItemId ?? null;
@@ -126,7 +159,9 @@ export function escolhaMenorPreco(itens: ItemParaCalculo[], cotacoes: CotacaoPar
 /** Escolha "tudo de um fornecedor" (itens que ele não cotou ficam sem vencedor). */
 export function escolhaUnica(itens: ItemParaCalculo[], cotacao: CotacaoParaCalculo) {
   const escolhas: Record<string, string | null> = {};
-  for (const item of itens) escolhas[item.id] = cotacao.precos[item.id]?.cotacaoItemId ?? null;
+  for (const item of itens) {
+    if (!item.recusado) escolhas[item.id] = cotacao.precos[item.id]?.cotacaoItemId ?? null;
+  }
   return escolhas;
 }
 

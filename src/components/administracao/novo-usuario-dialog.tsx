@@ -18,7 +18,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
-export function NovoUsuarioDialog() {
+export function NovoUsuarioDialog({ podeCriarAdmin }: { podeCriarAdmin: boolean }) {
   const [aberto, setAberto] = useState(false);
 
   return (
@@ -35,13 +35,13 @@ export function NovoUsuarioDialog() {
         {/* O formulário vive dentro do popup, que o Base UI desmonta ao fechar:
             assim o estado da action (inclusive o `ok` da criação anterior) some
             junto e o diálogo não reabre já se fechando sozinho. */}
-        <FormNovoUsuario aoCriar={() => setAberto(false)} />
+        <FormNovoUsuario aoCriar={() => setAberto(false)} podeCriarAdmin={podeCriarAdmin} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function FormNovoUsuario({ aoCriar }: { aoCriar: () => void }) {
+function FormNovoUsuario({ aoCriar, podeCriarAdmin }: { aoCriar: () => void; podeCriarAdmin: boolean }) {
   const [estado, formAction, pendente] = useActionState<EstadoFormUsuario, FormData>(
     criarUsuario,
     undefined
@@ -94,7 +94,8 @@ function FormNovoUsuario({ aoCriar }: { aoCriar: () => void }) {
           value={perfil}
           onChange={(e) => setPerfil(e.target.value as Perfil)}
         >
-          {(Object.keys(ROTULO_PERFIL) as Perfil[]).map((p) => (
+          {/* Administrador só aparece para quem é admin (a action também confere). */}
+          {(Object.keys(ROTULO_PERFIL) as Perfil[]).filter((p) => podeCriarAdmin || p !== "admin").map((p) => (
             <option key={p} value={p}>
               {ROTULO_PERFIL[p]}
             </option>

@@ -2,7 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { supabase } from "@/lib/supabase";
-import { exigirPapelSuprimentos, mensagemDeErro, parametrosSuprimentos } from "@/lib/suprimentos-auth";
+import {
+  exigirPapelAprovador,
+  exigirPapelSuprimentos,
+  mensagemDeErro,
+  parametrosSuprimentos,
+} from "@/lib/suprimentos-auth";
 import { notificar, usuariosComPapel } from "@/lib/suprimentos-notificacoes";
 import { nomeSeguro } from "@/lib/pos-venda";
 import {
@@ -114,8 +119,14 @@ export async function decidirAprovacao(_estado: EstadoDecisao, formData: FormDat
     if (decisao !== "aprovada" && !comentario) {
       return { erro: "Explique o motivo ao devolver ou recusar." };
     }
+    // Aprovação parcial: itens marcados para sair da compra (só ao aprovar).
+    const itensRecusados =
+      decisao === "aprovada" ? [...new Set(formData.getAll("itemRecusado").map(String).filter(Boolean))] : [];
+    if (itensRecusados.length > 0 && !comentario) {
+      return { erro: "Explique por que os itens foram recusados." };
+    }
 
-    const { usuarioId } = await exigirPapelSuprimentos(PAPEL_DO_NIVEL[nivel]);
+    const { usuarioId } = await exigirPapelAprovador(PAPEL_DO_NIVEL[nivel]);
 
     // Documento assinado (opcional): sobe antes, e é apagado se a decisão falhar.
     const arquivo = formData.get("anexo");
@@ -141,6 +152,7 @@ export async function decidirAprovacao(_estado: EstadoDecisao, formData: FormDat
       p_comentario: comentario || null,
       p_anexo_caminho: caminhoAnexo,
       p_anexo_nome: nomeAnexo,
+      p_itens_recusados: itensRecusados,
     });
     if (error) {
       if (caminhoAnexo) await supabase.storage.from(BUCKET).remove([caminhoAnexo]);
@@ -152,6 +164,22 @@ export async function decidirAprovacao(_estado: EstadoDecisao, formData: FormDat
     const codigo = codigoRequisicao(r.numero);
     const comprador = r.compradorId ? [r.compradorId] : await usuariosComPapel("comprador");
     const referencia = `${r.id}:${r.rodadaAprovacao}:${nivel}`;
+
+    if (itensRecusados.length > 0) {
+      const { data: tirados } = await supabase
+        .from("RequisicaoItem")
+        .select("ordem, descricao")
+        .in("id", itensRecusados)
+        .order("ordem");
+      await notificar([...comprador, r.requisitanteId], {
+        tipo: "requisicao_recusada",
+        titulo: `${codigo}: ${itensRecusados.length} item(ns) recusado(s) na aprovação (${ROTULO_NIVEL[nivel]})`,
+        detalhe: `${(tirados ?? []).map((i) => `${i.ordem}. ${i.descricao}`).join("; ")} — ${comentario}`,
+        requisicaoId: r.id,
+        referencia: `${referencia}:itens`,
+        geradaPorId: usuarioId,
+      });
+    }
 
     if (decisao === "devolvida") {
       await notificar(comprador, {
@@ -201,7 +229,7 @@ export async function reabrirCotacao(_estado: EstadoDecisao, formData: FormData)
     const motivo = String(formData.get("motivo") ?? "").trim().slice(0, 2000);
     if (!motivo) return { erro: "Explique o motivo de voltar para a cotação." };
 
-    const { usuarioId } = await exigirPapelSuprimentos("aprovador_diretoria");
+    const { usuarioId } = await exigirPapelAprovador("aprovador_diretoria");
 
     const { error } = await supabase.rpc("suprimentos_reabrir_cotacao", {
       p_requisicao_id: requisicaoId,

@@ -16,7 +16,7 @@ import { nomeSeguro } from "@/lib/pos-venda";
 
 const BUCKET = "suprimentos";
 const TAMANHO_MAXIMO_ANEXO = 10 * 1024 * 1024;
-import { numeroBr } from "@/lib/suprimentos-cotacao";
+import { centavos, numeroBr, totalLinha } from "@/lib/suprimentos-cotacao";
 
 // Trabalho do comprador sobre uma requisição: vincular itens ao catálogo,
 // lançar cotações e escolher quem fornece cada item. Tudo só enquanto a
@@ -168,6 +168,7 @@ const cotacaoSchema = z.object({
   frete: z.enum(["cif", "fob"]),
   coletaPropria: z.boolean(),
   valorFrete: dinheiro("Valor do frete"),
+  valorDesconto: dinheiro("Desconto"),
   // "empresa:<id>" ou "cliente".
   faturarPara: z.string().regex(/^(empresa:.+|cliente)$/, "Escolha o CNPJ que será faturado."),
   formaPagamento: z.enum(FORMAS_PAGAMENTO as [string, ...string[]], { message: "Escolha a forma de pagamento." }),
@@ -201,6 +202,7 @@ export async function salvarCotacao(
       frete,
       coletaPropria: frete === "fob" && marcado("coletaPropria"),
       valorFrete: numeroBr(texto("valorFrete")) ?? 0,
+      valorDesconto: numeroBr(texto("valorDesconto")) ?? 0,
       faturarPara: texto("faturarPara"),
       formaPagamento: texto("formaPagamento"),
       prazoPagamentoDias: numeroBr(texto("prazoPagamentoDias")) ?? 0,
@@ -218,20 +220,28 @@ export async function salvarCotacao(
       return { erro: "Lista de preços inválida." };
     }
 
-    const { data: itens } = await supabase
+    // Itens recusados na aprovação não entram mais em cotação: o preço antigo
+    // deles fica como estava (é base do desconto proporcional).
+    const { data: todosItens } = await supabase
       .from("RequisicaoItem")
-      .select("id, ordem")
+      .select("id, ordem, quantidade, recusadoEm")
       .eq("requisicaoId", requisicaoId);
+    const itens = (todosItens ?? []).filter((i) => !i.recusadoEm);
     const precos = new Map<string, number>();
-    for (const item of itens ?? []) {
+    let valorItens = 0;
+    for (const item of itens) {
       const preco = numeroBr(precosBrutos[item.id]);
       if (preco === null) continue; // fornecedor não cotou este item
       if (!Number.isFinite(preco) || preco < 0) {
         return { erro: `Preço inválido no item ${item.ordem}.` };
       }
       precos.set(item.id, preco);
+      valorItens += totalLinha(Number(item.quantidade), preco);
     }
     if (precos.size === 0) return { erro: "Informe o preço de pelo menos um item." };
+    if (dados.data.valorDesconto > centavos(valorItens)) {
+      return { erro: "O desconto não pode passar do valor dos itens." };
+    }
 
     const { data: fornecedor } = await supabase
       .from("Fornecedor")
@@ -309,6 +319,7 @@ export async function salvarCotacao(
       frete: dados.data.frete,
       coletaPropria: dados.data.coletaPropria,
       valorFrete: dados.data.valorFrete,
+      valorDesconto: dados.data.valorDesconto,
       condicaoPagamento: textoCondicaoPagamento(pagamento),
       ...pagamento,
       empresaId,
@@ -356,7 +367,7 @@ export async function salvarCotacao(
       await supabase.storage.from(BUCKET).remove([autorizacaoAnterior]);
     }
 
-    const semPreco = (itens ?? []).map((i) => i.id).filter((itemId) => !precos.has(itemId));
+    const semPreco = itens.map((i) => i.id).filter((itemId) => !precos.has(itemId));
     if (semPreco.length > 0) {
       // Preço apagado = item não cotado. A escolha que apontava para ele cai
       // sozinha (FK com on delete set null).
@@ -417,7 +428,7 @@ export async function salvarEscolha(
 
     const { data: itens } = await supabase
       .from("RequisicaoItem")
-      .select("id, cotacaoItemVencedorId")
+      .select("id, cotacaoItemVencedorId, recusadoEm")
       .eq("requisicaoId", requisicaoId);
     const { data: precos } = await supabase
       .from("CotacaoItem")
@@ -429,7 +440,7 @@ export async function salvarEscolha(
     const itemDoPreco = new Map((precos ?? []).map((p) => [p.id, p.requisicaoItemId]));
     const mudancas: { id: string; vencedor: string | null }[] = [];
     for (const item of itens ?? []) {
-      if (!(item.id in escolhas)) continue;
+      if (!(item.id in escolhas) || item.recusadoEm) continue;
       const vencedor = escolhas[item.id] || null;
       if (vencedor && itemDoPreco.get(vencedor) !== item.id) {
         return { erro: "Escolha inválida. Recarregue a página." };

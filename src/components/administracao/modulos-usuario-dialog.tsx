@@ -7,6 +7,7 @@ import {
   type EstadoFormUsuario,
 } from "@/app/(app)/administracao/actions";
 import {
+  CHAVE_GESTAO_USUARIOS,
   cadastrosConfiguraveis,
   cadastrosVisiveis,
   chaveCadastro,
@@ -28,19 +29,23 @@ import {
 // Caixa de marcação dos módulos e dos tipos de cadastro que a pessoa vê. Para
 // o que o perfil já dá, desmarcar esconde. Centros de custo não depende do
 // perfil: é liberado aqui, pessoa a pessoa. Administração não entra na lista
-// porque é por ela que cada um troca a própria senha.
+// porque é por ela que cada um troca a própria senha; dela, só a gestão de
+// usuários é liberável — e só o admin a concede.
 export function ModulosUsuarioDialog({
   usuarioId,
   nome,
   perfil,
   ocultos,
   liberados,
+  podeLiberarGestao,
 }: {
   usuarioId: string;
   nome: string;
   perfil: Perfil;
   ocultos: string[];
   liberados: string[];
+  /** Só o admin concede a gestão de usuários. */
+  podeLiberarGestao: boolean;
 }) {
   const [aberto, setAberto] = useState(false);
   const modulos = modulosDoPerfil(perfil);
@@ -82,6 +87,8 @@ export function ModulosUsuarioDialog({
           cadastros={cadastros}
           ocultos={ocultos}
           visiveis={visiveis}
+          gestao={perfil === "admin" || liberados.includes(CHAVE_GESTAO_USUARIOS)}
+          podeLiberarGestao={podeLiberarGestao}
           aoSalvar={() => setAberto(false)}
         />
       </DialogContent>
@@ -97,6 +104,8 @@ function FormModulos({
   cadastros,
   ocultos,
   visiveis,
+  gestao,
+  podeLiberarGestao,
   aoSalvar,
 }: {
   usuarioId: string;
@@ -106,6 +115,8 @@ function FormModulos({
   cadastros: ReturnType<typeof cadastrosConfiguraveis>;
   ocultos: string[];
   visiveis: Set<string>;
+  gestao: boolean;
+  podeLiberarGestao: boolean;
   aoSalvar: () => void;
 }) {
   const salvar = atualizarModulosUsuario.bind(null, usuarioId);
@@ -156,6 +167,28 @@ function FormModulos({
             );
           })}
         </div>
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-sm font-medium">Administração</legend>
+        <Label className="flex items-start gap-2 text-sm font-normal">
+          <Checkbox
+            name="modulo"
+            value={CHAVE_GESTAO_USUARIOS}
+            defaultChecked={gestao}
+            disabled={perfil === "admin" || !podeLiberarGestao}
+            className="mt-0.5"
+          />
+          <span>
+            Gestão de usuários
+            <span className="block text-xs text-muted-foreground">
+              {perfil === "admin"
+                ? "O administrador sempre tem."
+                : "Cadastrar, editar, liberar módulos e redefinir senha de quem não é administrador."}
+              {!podeLiberarGestao && perfil !== "admin" ? " Só um administrador muda esta opção." : ""}
+            </span>
+          </span>
+        </Label>
       </fieldset>
 
       {estado?.erro && <p className="text-sm text-destructive">{estado.erro}</p>}

@@ -15,6 +15,8 @@ export type AprovacaoHistorico = {
   anexoNome: string | null;
   decididoEm: string;
   aprovador: string;
+  /** Itens tirados da compra nesta decisão (aprovação parcial), já rotulados. */
+  itensRecusados?: string[];
 };
 
 const VARIANTE: Record<DecisaoAprovacao, "default" | "outline" | "destructive"> = {
@@ -62,6 +64,9 @@ export function HistoricoAprovacoes({
                 {moeda(a.valorTotal)} · {formatarDataHora(a.decididoEm)}
               </span>
             </div>
+            {a.itensRecusados && a.itensRecusados.length > 0 && (
+              <p className="text-destructive">Aprovada sem: {a.itensRecusados.join("; ")}</p>
+            )}
             {a.comentario && <p className="whitespace-pre-line text-muted-foreground">{a.comentario}</p>}
             {a.anexoNome && (
               <a
