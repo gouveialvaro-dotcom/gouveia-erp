@@ -176,10 +176,17 @@ export async function vincularUsina(
   });
 
   if (error) {
-    // 23505 = unique_violation. Só o psId é único: uma unidade geradora pode
-    // ter vários inversores, cada um uma planta própria no iSolarCloud.
+    // 23505 = unique_violation. Só o psId deveria ser único: uma unidade
+    // geradora pode ter vários inversores, cada um uma planta no iSolarCloud.
+    // "uc_key" é a trava antiga (uma planta por UC), removida pela migração
+    // 020 — se aparecer, o banco ainda não recebeu o script, e dizer "planta já
+    // cadastrada" mandaria o admin procurar no lugar errado.
     if (error.code === "23505") {
-      return { erro: "Esta planta do iSolarCloud já está cadastrada." };
+      return {
+        erro: error.message.includes("uc_key")
+          ? "O banco ainda não aceita mais de um inversor por unidade geradora: falta aplicar o script scripts/sql/020-usina-varios-inversores.sql no Supabase."
+          : "Esta planta do iSolarCloud já está cadastrada.",
+      };
     }
     return { erro: error.message };
   }
