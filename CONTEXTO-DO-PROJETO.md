@@ -484,8 +484,13 @@ Cada bloco só aparece se o perfil tiver leitura no módulo correspondente:
 
 ### 6.8 Administração
 
-Só `admin`. Gerencia usuários: perfil, ativo/inativo e o silenciador do aviso
-de conversa de WhatsApp sem dono. O flag `notificaPosVenda` **saiu da tela** —
+Gerencia usuários: perfil, ativo/inativo e o silenciador do aviso
+de conversa de WhatsApp sem dono. O `admin` sempre tem; a qualquer outra
+pessoa o admin pode liberar a **Gestão de usuários** em "Módulos"
+(`CHAVE_GESTAO_USUARIOS` em `Usuario.modulosLiberados`, checada em
+`exigirGestaoUsuarios`). Quem só tem a liberação cadastra e edita quem não é
+admin, mas não cria administrador, não mexe em administradores e não passa a
+liberação adiante. Trocar a própria senha continua aberto a todos. O flag `notificaPosVenda` **saiu da tela** —
 o destinatário do aviso de pós-venda passou a ser derivado do próprio chamado.
 
 ### 6.9 Suprimentos
@@ -498,7 +503,9 @@ recebimento por item, módulos por usuário) e
 `scripts/sql/017-centros-custo-cadastro.sql` (cadastro de centros de custo,
 cliente escolhido na cotação, cadastros liberados por pessoa) e
 `scripts/sql/018-suprimentos-unidades.sql` (cadastro de unidades de medida,
-autorização do cliente opcional). Código em
+autorização do cliente opcional) e
+`scripts/sql/019-suprimentos-desconto-aprovacao-parcial.sql` (desconto total
+na cotação, aprovação parcial). Código em
 `src/app/(app)/suprimentos`, `src/components/suprimentos` e
 `src/lib/suprimentos*.ts`; impressão do pedido em `/pedidos-compra/[id]`
 (fora do grupo `(app)`, como `/propostas/[id]`).
@@ -506,7 +513,9 @@ autorização do cliente opcional). Código em
 - **Acesso** — todo perfil entra no módulo (qualquer um requisita). Quem cota,
   aprova e recebe sai da tabela `PapelUsuarioSuprimentos` (comprador,
   aprovador_gerencia, aprovador_diretoria, recebedor), configurada pelo admin em
-  Suprimentos → Configuração. O admin passa em qualquer checagem de papel.
+  Suprimentos → Configuração. O admin passa nas checagens de papel de compra e
+  recebimento, mas **não aprova sem o papel de aprovador** do nível
+  (`exigirPapelAprovador`, `contexto.temPapel`).
   Quem não tem papel vê só as próprias requisições e pedidos. As abas seguem o
   papel (`PAPEIS_DA_ABA` em `suprimentos-auth.ts`): solicitante vê só
   Requisições; recebedor, Requisições e Recebimentos; comprador, também
@@ -533,15 +542,21 @@ autorização do cliente opcional). Código em
   `minimoCotacoes` segue, com alerta para comprador, requisitante e aprovadores.
   O comprador escolhe o CNPJ faturado (`Cotacao.empresaId`) ou fatura em nome
   de um cliente do cadastro (`Cotacao.clienteId`, copiado para o pedido); a
-  autorização dele (OC ou print) pode ser anexada, mas é opcional. Pagamento em forma,
+  autorização dele (OC ou print) pode ser anexada, mas é opcional. Desconto
+  total da nota em `Cotacao.valorDesconto` (até o valor dos itens); em compra
+  dividida, cada fornecedor entra com o desconto na proporção dos itens que
+  ficaram com ele (`suprimentos_desconto_aplicado` / `descontoAplicado`). Pagamento em forma,
   prazo e parcelas (`textoCondicaoPagamento`).
-- **Alçada** — total = itens + frete + DIFAL de cada fornecedor usado. Até
+- **Alçada** — total = itens − desconto + frete + DIFAL de cada fornecedor usado. Até
   `limiteComprador` (R$ 500) a remessa já fecha a compra; até `limiteGerencia`
   (R$ 3.000) aprova a Gerência (ou a Diretoria no lugar); acima, Gerência e
   Diretoria (qualquer ordem, pessoas diferentes). Valor faturado ao cliente sai
   do total da alçada, mas qualquer compra no nome do cliente pede ao menos a
   Gerência. Depois de aprovada, a Diretoria pode voltar a compra para a cotação
-  (`suprimentos_reabrir_cotacao`) enquanto nenhum pedido foi confirmado. Devolver volta para cotação; recusar encerra. Aprovar a
+  (`suprimentos_reabrir_cotacao`) enquanto nenhum pedido foi confirmado. Devolver volta para cotação; recusar encerra. Aprovação parcial:
+  ao aprovar, o aprovador pode tirar itens (com motivo); eles ficam marcados em
+  `RequisicaoItem.recusadoEm`/`motivoRecusa`, saem do total, dos pedidos e das
+  próximas cotações, e a decisão guarda a lista em `Aprovacao.itensRecusados`. Aprovar a
   própria requisição é permitido e fica marcado (`proprioRequisitante`).
 - **Funções no banco** — `suprimentos_enviar_aprovacao`,
   `suprimentos_decidir_aprovacao`, `suprimentos_emitir_pedidos`,
@@ -552,7 +567,7 @@ autorização do cliente opcional). Código em
   cotação (padrão: a de `ObraFaturamento`) ou pelo cliente. Nasce "aguardando
   confirmação": o comprador confirma a compra no fornecedor
   (`suprimentos_confirmar_compra`) e só então a obra recebe. Retrato dos itens em `PedidoCompraItem`. O documento
-  ao fornecedor mostra itens + frete CIF; frete FOB e DIFAL ficam como custo
+  ao fornecedor mostra itens − desconto + frete CIF; frete FOB e DIFAL ficam como custo
   interno.
 - **Recebimento** — por item (`RecebimentoItem`): quanto chegou e foi aceito e
   quanto foi devolvido (`suprimentos_registrar_recebimento_itens`). O devolvido

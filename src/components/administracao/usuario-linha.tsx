@@ -34,8 +34,11 @@ export type UsuarioLinhaValores = {
 export function UsuarioLinha({
   usuario,
   ehVoce = false,
+  souAdmin,
 }: {
   usuario: UsuarioLinhaValores;
+  /** Quem só tem a gestão liberada vê os administradores, mas não os edita. */
+  souAdmin: boolean;
   /** Na sua própria linha não aparecem "Senha" nem "Excluir": a action recusa
    *  os dois, e a troca da sua senha é no cartão "Minha senha" logo acima. */
   ehVoce?: boolean;
@@ -54,6 +57,23 @@ export function UsuarioLinha({
   // ainda é enviado por campo oculto, para não ser zerado por um salvamento
   // feito enquanto o perfil estava trocado.
   const leProgramacao = podeLer(perfil, "programacao");
+  const travado = !souAdmin && usuario.perfil === "admin";
+
+  if (travado) {
+    return (
+      <div className={cn("grid gap-3 px-3 py-2 items-center", COLUNAS_USUARIO)}>
+        <div className="min-w-0">
+          <p className="text-sm font-medium truncate">{usuario.nome}</p>
+          <p className="text-xs text-muted-foreground truncate">{usuario.email}</p>
+        </div>
+        <span className="text-sm">{ROTULO_PERFIL.admin}</span>
+        <span className="text-sm text-muted-foreground">{usuario.ativo ? "Ativo" : "Inativo"}</span>
+        <span className="text-xs text-muted-foreground md:col-span-3">
+          Só outro administrador edita este usuário.
+        </span>
+      </div>
+    );
+  }
 
   return (
     <form action={formAction} className={cn("grid gap-3 px-3 py-2 items-center", COLUNAS_USUARIO)}>
@@ -68,7 +88,7 @@ export function UsuarioLinha({
         value={perfil}
         onChange={(e) => setPerfil(e.target.value as Perfil)}
       >
-        {(Object.keys(ROTULO_PERFIL) as Perfil[]).map((p) => (
+        {(Object.keys(ROTULO_PERFIL) as Perfil[]).filter((p) => souAdmin || p !== "admin").map((p) => (
           <option key={p} value={p}>
             {ROTULO_PERFIL[p]}
           </option>
@@ -88,6 +108,7 @@ export function UsuarioLinha({
           perfil={usuario.perfil}
           ocultos={usuario.modulosOcultos}
           liberados={usuario.modulosLiberados}
+          podeLiberarGestao={souAdmin}
         />
       </div>
 

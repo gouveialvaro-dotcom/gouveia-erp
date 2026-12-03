@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { acessoModulo, usuarioIdAtual } from "@/lib/pagina-auth";
-import { podeEscrever, type Perfil } from "@/lib/permissoes";
+import type { Perfil } from "@/lib/permissoes";
+import { gestaoUsuariosAtual } from "@/lib/modulos-visiveis";
 import { cn } from "@/lib/utils";
 import { COLUNAS_USUARIO } from "@/components/administracao/colunas";
 import { UsuarioLinha } from "@/components/administracao/usuario-linha";
@@ -9,11 +10,13 @@ import { MinhaSenhaCard } from "@/components/administracao/minha-senha-card";
 import { TituloPagina } from "@/components/titulo-pagina";
 
 // A página tem dois públicos. Todo usuário logado entra para trocar a própria
-// senha ("conta"); só o administrador enxerga a gestão de usuários abaixo — por
-// isso não há mais redirect na porta, e sim a lista escondida de quem não pode.
+// senha ("conta"); a gestão de usuários abaixo é do administrador e de quem ele
+// liberou em Módulos — por isso não há redirect na porta, e sim a lista
+// escondida de quem não pode.
 export default async function PaginaAdministracao() {
   const { perfil, nome } = await acessoModulo("conta");
-  const ehAdmin = podeEscrever(perfil, "administracao");
+  const ehAdmin = perfil === "admin";
+  const gestor = await gestaoUsuariosAtual();
 
   // Id conferido no banco, não o do JWT: é ele que a action de exclusão compara
   // para recusar o auto-apagamento, e a tela precisa esconder o mesmo botão.
@@ -25,8 +28,8 @@ export default async function PaginaAdministracao() {
     .eq("id", meuId)
     .maybeSingle();
 
-  // Sem admin, nenhuma consulta de lista sai daqui.
-  const { data } = ehAdmin
+  // Sem acesso à gestão, nenhuma consulta de lista sai daqui.
+  const { data } = gestor
     ? await supabase
         .from("Usuario")
         .select("id, nome, email, perfil, ativo, notificaWhatsappSemDono, telefone, recebeProgramacao, modulosOcultos, modulosLiberados")
@@ -40,21 +43,21 @@ export default async function PaginaAdministracao() {
       <TituloPagina
         titulo="Administração"
         subtitulo={
-          ehAdmin
+          gestor
             ? `Perfil de acesso e situação — ${usuarios.length} usuário(s).`
             : "Sua conta de acesso ao sistema."
         }
       />
 
-      {ehAdmin && (
+      {gestor && (
         <div className="flex justify-end">
-          <NovoUsuarioDialog />
+          <NovoUsuarioDialog podeCriarAdmin={ehAdmin} />
         </div>
       )}
 
       <MinhaSenhaCard email={eu?.email ?? nome} />
 
-      {ehAdmin && (
+      {gestor && (
         <>
           <div className="rounded-md border bg-card divide-y">
             <div
@@ -78,6 +81,7 @@ export default async function PaginaAdministracao() {
                 // trocando depois da montagem.
                 key={`${u.id}|${u.perfil}|${u.ativo}|${u.notificaWhatsappSemDono}|${u.telefone}|${u.recebeProgramacao}|${u.modulosOcultos.join(",")}|${u.modulosLiberados.join(",")}`}
                 ehVoce={u.id === meuId}
+                souAdmin={ehAdmin}
                 usuario={{
                   id: u.id,
                   nome: u.nome,

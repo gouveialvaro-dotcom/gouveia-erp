@@ -39,6 +39,7 @@ export type CotacaoInicial = {
   incideDifal: boolean;
   aliquotaDifal: number | null;
   valorDifal: number;
+  valorDesconto: number;
   frete: ModalidadeFrete;
   coletaPropria: boolean;
   valorFrete: number;
@@ -101,6 +102,7 @@ export function CotacaoForm({
   const [frete, setFrete] = useState<ModalidadeFrete>(cotacao?.frete ?? "cif");
   const [coletaPropria, setColetaPropria] = useState(cotacao?.coletaPropria ?? false);
   const [valorFrete, setValorFrete] = useState(br(cotacao?.valorFrete || null));
+  const [valorDesconto, setValorDesconto] = useState(br(cotacao?.valorDesconto || null));
   const [faturarPara, setFaturarPara] = useState(() => {
     if (cotacao?.faturadoCliente) return "cliente";
     const empresa = cotacao?.empresaId ?? faturamento.empresaPadraoId;
@@ -133,15 +135,20 @@ export function CotacaoForm({
     return centavos(soma);
   }, [itens, precos]);
 
+  const descontoNumero = numeroBr(valorDesconto);
+  const desconto = descontoNumero !== null && Number.isFinite(descontoNumero) ? descontoNumero : 0;
+  const descontoInvalido = descontoNumero !== null && (!Number.isFinite(descontoNumero) || descontoNumero < 0 || descontoNumero > subtotal);
+  const liquido = centavos(subtotal - desconto);
+
   const aliquotaNumero = numeroBr(aliquota);
   const difalSugerido =
-    aliquotaNumero !== null && Number.isFinite(aliquotaNumero) ? centavos((subtotal * aliquotaNumero) / 100) : null;
-  // Enquanto o comprador não digitar o valor, o DIFAL acompanha alíquota × itens.
+    aliquotaNumero !== null && Number.isFinite(aliquotaNumero) ? centavos((liquido * aliquotaNumero) / 100) : null;
+  // Enquanto o comprador não digitar o valor, o DIFAL acompanha alíquota × (itens − desconto).
   const difalEfetivo = difalEditado ? valorDifal : difalSugerido !== null ? br(difalSugerido) : "";
   const foraDoEstado = fornecedor?.uf != null && fornecedor.uf !== UF_EMPRESA;
 
   const total =
-    subtotal +
+    liquido +
     (incideDifal ? (numeroBr(difalEfetivo) || 0) : 0) +
     (numeroBr(valorFrete) || 0);
 
@@ -388,6 +395,28 @@ export function CotacaoForm({
       </section>
 
       <section className="grid gap-4 rounded-md border bg-card p-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="valorDesconto">Desconto total (R$)</Label>
+          <Input
+            id="valorDesconto"
+            name="valorDesconto"
+            inputMode="decimal"
+            placeholder="0 se não houver"
+            value={valorDesconto}
+            onChange={(e) => setValorDesconto(e.target.value)}
+            className={cn(descontoInvalido && "border-destructive")}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground sm:self-end">
+          Desconto que o fornecedor dá no valor final da nota. Se a compra for dividida, ele entra na
+          proporção dos itens que ficarem com este fornecedor.
+          {descontoInvalido && (
+            <span className="block text-destructive">O desconto não pode passar do valor dos itens.</span>
+          )}
+        </p>
+      </section>
+
+      <section className="grid gap-4 rounded-md border bg-card p-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5 sm:col-span-2">
           <Label>Frete</Label>
           <div className="grid grid-cols-2 gap-2">
@@ -463,7 +492,7 @@ export function CotacaoForm({
               <span className="text-xs text-muted-foreground">
                 {difalEditado
                   ? "Valor informado por você."
-                  : "Calculado: alíquota × total dos itens. Digite para ajustar."}
+                  : "Calculado: alíquota × (itens − desconto). Digite para ajustar."}
               </span>
             </div>
           </>
@@ -483,7 +512,10 @@ export function CotacaoForm({
 
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border bg-muted/40 p-4">
         <div className="text-sm">
-          <span className="text-muted-foreground">Itens {moeda(subtotal)}</span>
+          <span className="text-muted-foreground">
+            Itens {moeda(subtotal)}
+            {desconto > 0 && !descontoInvalido ? ` − desconto ${moeda(desconto)}` : ""}
+          </span>
           <span className="block text-base font-semibold">Total desta cotação: {moeda(centavos(total))}</span>
         </div>
         <div className="flex items-center gap-2">

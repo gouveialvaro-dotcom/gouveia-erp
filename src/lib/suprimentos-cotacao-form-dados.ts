@@ -30,6 +30,8 @@ export async function dadosFormCotacao(requisicaoId: string, cotacaoId: string |
       .from("RequisicaoItem")
       .select("id, ordem, descricao, quantidade, unidade")
       .eq("requisicaoId", r.id)
+      // Item recusado na aprovação não volta a ser cotado.
+      .is("recusadoEm", null)
       .order("ordem"),
     supabase
       .from("Fornecedor")
@@ -84,6 +86,7 @@ export async function dadosFormCotacao(requisicaoId: string, cotacaoId: string |
           incideDifal: cotacao.incideDifal,
           aliquotaDifal: cotacao.aliquotaDifal === null ? null : Number(cotacao.aliquotaDifal),
           valorDifal: Number(cotacao.valorDifal),
+          valorDesconto: Number(cotacao.valorDesconto),
           frete: cotacao.frete,
           coletaPropria: cotacao.coletaPropria,
           valorFrete: Number(cotacao.valorFrete),

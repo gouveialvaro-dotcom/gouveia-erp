@@ -28,9 +28,9 @@ export function DocumentoPedido({ pedido }: { pedido: PedidoCarregado }) {
   const r = pedido.requisicao;
   const freteTexto =
     pedido.frete === "fob" && pedido.coletaPropria ? "FOB — coleta com veículo próprio" : ROTULO_FRETE[pedido.frete];
-  // Na nota do fornecedor só entram os itens e o frete CIF.
+  // Na nota do fornecedor entram os itens, o desconto dado por ele e o frete CIF.
   const freteNaNota = pedido.frete === "cif" ? pedido.valorFrete : 0;
-  const valorNota = pedido.valorItens + freteNaNota;
+  const valorNota = pedido.valorItens - pedido.valorDesconto + freteNaNota;
   const custosFora = pedido.valorTotal - valorNota;
 
   return (
@@ -145,6 +145,12 @@ export function DocumentoPedido({ pedido }: { pedido: PedidoCarregado }) {
           <span className="text-neutral-600">Itens</span>
           <span className="tabular-nums">{moeda(pedido.valorItens)}</span>
         </div>
+        {pedido.valorDesconto > 0 && (
+          <div className="flex justify-between">
+            <span className="text-neutral-600">Desconto</span>
+            <span className="tabular-nums">− {moeda(pedido.valorDesconto)}</span>
+          </div>
+        )}
         {freteNaNota > 0 && (
           <div className="flex justify-between">
             <span className="text-neutral-600">Frete (CIF)</span>

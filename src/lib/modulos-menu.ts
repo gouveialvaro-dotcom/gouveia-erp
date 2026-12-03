@@ -116,6 +116,18 @@ export const TIPOS_CADASTRO: {
 /** Chave guardada em modulosOcultos/modulosLiberados para um tipo de cadastro. */
 export const chaveCadastro = (tipo: TipoCadastro) => `cadastros.${tipo}`;
 
+/**
+ * Gestão de usuários (Administração): o admin sempre tem; os demais, só se o
+ * admin liberar (guardado em modulosLiberados). Quem recebe pode cadastrar e
+ * editar usuários que não sejam administradores, mas não cria admin nem passa
+ * esta liberação adiante.
+ */
+export const CHAVE_GESTAO_USUARIOS = "administracao.usuarios";
+
+export function podeGerenciarUsuarios(perfil: Perfil, liberados: string[]) {
+  return perfil === "admin" || liberados.includes(CHAVE_GESTAO_USUARIOS);
+}
+
 const CHAVES_MENU = new Set<string>(MODULOS_MENU.map((m) => m.chave));
 
 export function ehChaveMenu(valor: string): valor is ChaveMenu {

@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { supabase } from "@/lib/supabase";
-import { ApiAuthError } from "@/lib/api-auth";
+import { ApiAuthError, exigirPermissao } from "@/lib/api-auth";
 import type { Perfil } from "@/lib/permissoes";
 import {
   cadastrosVisiveis,
   ehChaveMenu,
+  podeGerenciarUsuarios,
   type ChaveMenu,
   type TipoCadastro,
 } from "@/lib/modulos-menu";
@@ -58,6 +59,24 @@ export async function cadastrosAtuais() {
 export async function exigirCadastroVisivel(tipo: TipoCadastro) {
   const visiveis = await cadastrosAtuais();
   if (!visiveis.some((c) => c.tipo === tipo)) redirect("/cadastros");
+}
+
+/** Se o usuário logado pode cadastrar e editar usuários (admin ou liberado). */
+export async function gestaoUsuariosAtual() {
+  const { perfil, liberados } = await acessosAtuais();
+  return podeGerenciarUsuarios(perfil, liberados);
+}
+
+/**
+ * Para as Server Actions de gestão de usuários. Devolve se quem chama é admin:
+ * quem só tem a liberação não mexe em administradores (ver as actions).
+ */
+export async function exigirGestaoUsuarios() {
+  const contexto = await exigirPermissao("conta", "escrita");
+  if (!(await gestaoUsuariosAtual())) {
+    throw new ApiAuthError(403, "Você não tem acesso à gestão de usuários.");
+  }
+  return { ...contexto, ehAdmin: contexto.perfil === "admin" };
 }
 
 /** Para Server Actions de um cadastro liberado por pessoa (403 sem acesso). */

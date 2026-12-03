@@ -10,8 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-// Decisão de um aprovador sobre a compra: aprovar, devolver para o comprador
-// refazer a cotação, ou recusar de vez. Devolver e recusar pedem o motivo.
+// Decisão de um aprovador sobre a compra: aprovar (inteira ou sem alguns
+// itens), devolver para o comprador refazer a cotação, ou recusar de vez.
+// Devolver, recusar e tirar itens pedem o motivo. Item tirado sai da compra de
+// vez: não entra nos pedidos nem volta em uma nova cotação.
 
 export function PainelDecisao({
   requisicaoId,
@@ -20,6 +22,7 @@ export function PainelDecisao({
   valorCliente,
   proprioRequisitante,
   exigeDuasAprovacoes,
+  itens,
 }: {
   requisicaoId: string;
   /**
@@ -33,10 +36,25 @@ export function PainelDecisao({
   proprioRequisitante: boolean;
   /** Alçada da diretoria: o pedido só sai com Gerência e Diretoria. */
   exigeDuasAprovacoes: boolean;
+  /** Itens ainda na compra, para a aprovação parcial. */
+  itens: { id: string; ordem: number; descricao: string; valor: number }[];
 }) {
   const [estado, acao, pendente] = useActionState<EstadoDecisao, FormData>(decidirAprovacao, undefined);
   const [comentario, setComentario] = useState("");
   const [nivel, setNivel] = useState(niveis[niveis.length - 1]);
+  const [parcial, setParcial] = useState(false);
+  const [tirados, setTirados] = useState<Set<string>>(new Set());
+  const valorTirado = itens.filter((i) => tirados.has(i.id)).reduce((s, i) => s + i.valor, 0);
+  const todosTirados = tirados.size > 0 && tirados.size === itens.length;
+
+  function alternar(id: string, marcado: boolean) {
+    setTirados((atual) => {
+      const novo = new Set(atual);
+      if (marcado) novo.add(id);
+      else novo.delete(id);
+      return novo;
+    });
+  }
 
   return (
     <form
@@ -91,11 +109,63 @@ export function PainelDecisao({
           id="comentario"
           name="comentario"
           rows={2}
-          placeholder="Obrigatório para devolver ou recusar"
+          placeholder={
+            tirados.size > 0 ? "Obrigatório: por que estes itens saem da compra" : "Obrigatório para devolver ou recusar"
+          }
           value={comentario}
           onChange={(e) => setComentario(e.target.value)}
         />
       </div>
+
+      {itens.length > 1 && (
+        <div className="flex flex-col gap-2 rounded-md border p-3">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={parcial}
+              onChange={(e) => {
+                setParcial(e.target.checked);
+                if (!e.target.checked) setTirados(new Set());
+              }}
+            />
+            Aprovar sem alguns itens
+          </label>
+          {parcial && (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Marque os itens recusados. Eles saem desta compra de vez (não viram pedido nem voltam
+                para cotação); o resto segue para aprovação com o valor recalculado.
+              </p>
+              <div className="flex flex-col gap-1">
+                {itens.map((i) => (
+                  <label key={i.id} className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name="itemRecusado"
+                      value={i.id}
+                      checked={tirados.has(i.id)}
+                      onChange={(e) => alternar(i.id, e.target.checked)}
+                      className="mt-1"
+                    />
+                    <span className="flex-1">
+                      <span className="text-muted-foreground">{i.ordem}.</span> {i.descricao}
+                    </span>
+                    <span className="tabular-nums text-muted-foreground">{moeda(i.valor)}</span>
+                  </label>
+                ))}
+              </div>
+              {tirados.size > 0 && !todosTirados && (
+                <p className="text-xs">
+                  Saem {tirados.size} item(ns), cerca de {moeda(valorTirado)} antes de frete e desconto.
+                </p>
+              )}
+              {todosTirados && (
+                <p className="text-xs text-destructive">Para recusar todos os itens, use Recusar.</p>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="anexo">Documento assinado (opcional)</Label>
@@ -106,8 +176,9 @@ export function PainelDecisao({
       {estado?.erro && <p className="text-sm text-destructive">{estado.erro}</p>}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" name="decisao" value="aprovada" disabled={pendente}>
-          <Check className="h-4 w-4" /> {pendente ? "Enviando..." : "Aprovar"}
+        <Button type="submit" name="decisao" value="aprovada" disabled={pendente || todosTirados}>
+          <Check className="h-4 w-4" />{" "}
+          {pendente ? "Enviando..." : tirados.size > 0 ? `Aprovar sem ${tirados.size} item(ns)` : "Aprovar"}
         </Button>
         <Button type="submit" name="decisao" value="devolvida" variant="outline" disabled={pendente}>
           <CornerUpLeft className="h-4 w-4" /> Devolver para cotação

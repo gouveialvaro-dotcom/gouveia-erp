@@ -267,6 +267,7 @@ export type Database = {
         Row: {
           anexoCaminho: string | null
           anexoNome: string | null
+          itensRecusados: string[]
           aprovadorId: string
           comentario: string | null
           decididoEm: string
@@ -281,6 +282,7 @@ export type Database = {
         Insert: {
           anexoCaminho?: string | null
           anexoNome?: string | null
+          itensRecusados?: string[]
           aprovadorId: string
           comentario?: string | null
           decididoEm?: string
@@ -295,6 +297,7 @@ export type Database = {
         Update: {
           anexoCaminho?: string | null
           anexoNome?: string | null
+          itensRecusados?: string[]
           aprovadorId?: string
           comentario?: string | null
           decididoEm?: string
@@ -767,6 +770,7 @@ export type Database = {
           prazoEntregaDias: number | null
           requisicaoId: string
           ufOrigem: string | null
+          valorDesconto: number
           valorDifal: number
           valorFrete: number
           vendedor: string | null
@@ -793,6 +797,7 @@ export type Database = {
           prazoEntregaDias?: number | null
           requisicaoId: string
           ufOrigem?: string | null
+          valorDesconto?: number
           valorDifal?: number
           valorFrete?: number
           vendedor?: string | null
@@ -819,6 +824,7 @@ export type Database = {
           prazoEntregaDias?: number | null
           requisicaoId?: string
           ufOrigem?: string | null
+          valorDesconto?: number
           valorDifal?: number
           valorFrete?: number
           vendedor?: string | null
@@ -2511,6 +2517,7 @@ export type Database = {
           prazoEntregaDias: number | null
           requisicaoId: string
           statusEntrega: Database["public"]["Enums"]["StatusEntregaPedido"]
+          valorDesconto: number
           valorDifal: number
           valorFrete: number
           valorItens: number
@@ -2537,6 +2544,7 @@ export type Database = {
           prazoEntregaDias?: number | null
           requisicaoId: string
           statusEntrega?: Database["public"]["Enums"]["StatusEntregaPedido"]
+          valorDesconto?: number
           valorDifal?: number
           valorFrete?: number
           valorItens: number
@@ -2563,6 +2571,7 @@ export type Database = {
           prazoEntregaDias?: number | null
           requisicaoId?: string
           statusEntrega?: Database["public"]["Enums"]["StatusEntregaPedido"]
+          valorDesconto?: number
           valorDifal?: number
           valorFrete?: number
           valorItens?: number
@@ -3407,6 +3416,9 @@ export type Database = {
       RequisicaoItem: {
         Row: {
           cotacaoItemVencedorId: string | null
+          motivoRecusa: string | null
+          recusadoEm: string | null
+          recusadoPorId: string | null
           descricao: string
           especificacao: string | null
           id: string
@@ -3418,6 +3430,9 @@ export type Database = {
         }
         Insert: {
           cotacaoItemVencedorId?: string | null
+          motivoRecusa?: string | null
+          recusadoEm?: string | null
+          recusadoPorId?: string | null
           descricao: string
           especificacao?: string | null
           id?: string
@@ -3429,6 +3444,9 @@ export type Database = {
         }
         Update: {
           cotacaoItemVencedorId?: string | null
+          motivoRecusa?: string | null
+          recusadoEm?: string | null
+          recusadoPorId?: string | null
           descricao?: string
           especificacao?: string | null
           id?: string
@@ -3817,6 +3835,7 @@ export type Database = {
           p_anexo_nome: string | null
           p_comentario: string | null
           p_decisao: Database["public"]["Enums"]["DecisaoAprovacao"]
+          p_itens_recusados?: string[]
           p_nivel: Database["public"]["Enums"]["NivelAlcada"]
           p_requisicao_id: string
           p_usuario_id: string

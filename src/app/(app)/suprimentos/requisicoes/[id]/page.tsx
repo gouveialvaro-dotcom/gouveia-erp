@@ -57,7 +57,7 @@ export default async function PaginaRequisicao({ params }: { params: Promise<{ i
        requisitante:Usuario!Requisicao_requisitanteId_fkey(nome),
        comprador:Usuario!Requisicao_compradorId_fkey(nome),
        canceladaPor:Usuario!Requisicao_canceladaPorId_fkey(nome),
-       itens:RequisicaoItem(id, ordem, descricao, quantidade, unidade, especificacao, produto:Produto(descricao, unidade), fotos:RequisicaoItemFoto(id, nome))`
+       itens:RequisicaoItem(id, ordem, descricao, quantidade, unidade, especificacao, recusadoEm, motivoRecusa, produto:Produto(descricao, unidade), fotos:RequisicaoItemFoto(id, nome))`
     )
     .eq("id", id)
     .maybeSingle();
@@ -84,11 +84,25 @@ export default async function PaginaRequisicao({ params }: { params: Promise<{ i
       .eq("requisicaoId", r.id)
       .order("codigo"),
   ]);
+  const rotuloItem = new Map(itens.map((i) => [i.id, `${i.ordem}. ${i.descricao}`]));
   const aprovacoes = (aprovacoesBrutas ?? []).map((a) => ({
     ...a,
     valorTotal: Number(a.valorTotal),
     aprovador: a.aprovador?.nome ?? "—",
+    itensRecusados: (a.itensRecusados ?? []).map((id) => rotuloItem.get(id) ?? "Item removido"),
   }));
+  // Itens ainda na compra, com o valor escolhido, para a aprovação parcial.
+  const precoEscolhido = new Map(
+    cotacoes.flatMap((c) => Object.values(c.precos).map((p) => [p.cotacaoItemId, p.precoUnitario] as const))
+  );
+  const itensNaCompra = itensCotacao
+    .filter((i) => !i.recusado && escolhas[i.id])
+    .map((i) => ({
+      id: i.id,
+      ordem: i.ordem,
+      descricao: i.descricao,
+      valor: i.quantidade * (precoEscolhido.get(escolhas[i.id]!) ?? 0),
+    }));
 
   // Quem ainda falta decidir nesta rodada, e se o usuário é um deles.
   const daRodada = aprovacoes.filter((a) => a.rodada === r.rodadaAprovacao);
@@ -97,8 +111,8 @@ export default async function PaginaRequisicao({ params }: { params: Promise<{ i
       ? niveisExigidos(r.nivelAlcada).filter((n) => !daRodada.some((a) => a.nivel === n))
       : [];
   const jaDecidiu = daRodada.some((a) => a.aprovadorId === contexto.usuarioId);
-  // Níveis em que o usuário pode decidir. Quem acumula Gerência e Diretoria (o
-  // admin, por exemplo) escolhe no painel; na alçada da gerência a Diretoria
+  // Níveis em que o usuário pode decidir: só pelos papéis que ele tem (o admin
+  // não aprova sem o papel). Quem acumula Gerência e Diretoria escolhe no painel; na alçada da gerência a Diretoria
   // também pode decidir.
   const emAberto =
     r.status === "aguardando_aprovacao"
@@ -107,15 +121,15 @@ export default async function PaginaRequisicao({ params }: { params: Promise<{ i
           daRodada.map((a) => a.nivel)
         )
       : [];
-  const meusNiveis = jaDecidiu ? [] : emAberto.filter((n) => contexto.tem(PAPEL_DO_NIVEL[n]));
+  const meusNiveis = jaDecidiu ? [] : emAberto.filter((n) => contexto.temPapel(PAPEL_DO_NIVEL[n]));
   // Já decidiu um nível e só falta o outro, que tem de ser outra pessoa.
   const aguardaOutraPessoa =
-    jaDecidiu && emAberto.some((n) => contexto.tem(PAPEL_DO_NIVEL[n])) ? emAberto : [];
+    jaDecidiu && emAberto.some((n) => contexto.temPapel(PAPEL_DO_NIVEL[n])) ? emAberto : [];
   // Diretoria pode voltar a compra aprovada para a cotação enquanto nenhum
   // pedido foi confirmado no fornecedor.
   const podeReabrir =
     r.status === "pedido_emitido" &&
-    contexto.tem("aprovador_diretoria") &&
+    contexto.temPapel("aprovador_diretoria") &&
     (pedidos ?? []).every((p) => !p.compraConfirmadaEm && p.statusEntrega === "pendente");
   const podeCancelar =
     (contexto.tem("comprador") && STATUS_CANCELAVEL_COMPRADOR.includes(r.status)) ||
@@ -202,10 +216,17 @@ export default async function PaginaRequisicao({ params }: { params: Promise<{ i
             </TableHeader>
             <TableBody>
               {itens.map((item) => (
-                <TableRow key={item.id}>
+                <TableRow key={item.id} className={item.recusadoEm ? "bg-muted/30" : undefined}>
                   <TableCell className="text-muted-foreground">{item.ordem}</TableCell>
                   <TableCell className="whitespace-normal">
-                    <span className="font-medium">{item.descricao}</span>
+                    <span className={item.recusadoEm ? "font-medium text-muted-foreground line-through" : "font-medium"}>
+                      {item.descricao}
+                    </span>
+                    {item.recusadoEm && (
+                      <span className="block text-xs text-destructive">
+                        Recusado na aprovação{item.motivoRecusa ? `: ${item.motivoRecusa}` : ""}
+                      </span>
+                    )}
                     {item.especificacao && (
                       <span className="block text-xs text-muted-foreground whitespace-pre-line">
                         {item.especificacao}
@@ -255,6 +276,7 @@ export default async function PaginaRequisicao({ params }: { params: Promise<{ i
           valorCliente={Number(r.valorFaturadoCliente)}
           proprioRequisitante={ehRequisitante}
           exigeDuasAprovacoes={r.nivelAlcada === "diretoria" && emAberto.length === 2}
+          itens={itensNaCompra}
         />
       )}
       {aguardaOutraPessoa.length > 0 && (
