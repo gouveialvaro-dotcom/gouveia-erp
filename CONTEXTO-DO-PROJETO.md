@@ -581,6 +581,44 @@ na cotação, aprovação parcial). Código em
   das aprovações e fotos de recebimento, servidos por rotas em
   `/api/suprimentos/...` que revalidam o acesso.
 
+### Segurança (checklists digitais)
+
+Migrações `021-seguranca.sql` (tabelas, função, bucket) e
+`022-seguranca-modelos-iniciais.sql` (Munck, cinto/talabarte, retroescavadeira
+e cesto aéreo, importados dos Word do SGI).
+
+- **Acesso** — todo perfil tem escrita (qualquer um preenche). Papéis em
+  `PapelUsuarioSeguranca`: `responsavel_frota` (recebe alerta de NC e registra
+  a tratativa) e `gestor_sms` (também mantém modelos, motivos e equipamentos e
+  vê todos os checklists). Sem ninguém com papel, os alertas vão aos admins.
+  Papéis definidos pelo admin em `/seguranca/configuracao`.
+- **Respostas** — C (conforme), NC (não conforme: motivo da lista ou
+  observação obrigatória), NA (não se aplica), NI (não inspecionado:
+  observação obrigatória). A legenda aparece no app, no ERP e no PDF.
+- **Modelos** — `ModeloChecklist` → `ModeloChecklistItem` → `MotivoNaoConformidade`;
+  nada é apagado, só desativado. Assinaturas exigidas por modelo (padrão
+  operador + encarregado). O checklist preenchido guarda o retrato dos textos.
+- **Equipamentos** — os veículos ativos de `Veiculo` (chave `v:`) e os de
+  `EquipamentoSeguranca` (chave `e:`: máquinas, cestos, cintos, talabartes).
+- **App de campo** — `/campo`, fora do grupo `(app)` e liberado no
+  `auth.config` (não usa a sessão do ERP). Página estática + service worker
+  `public/sw-campo.js` + IndexedDB: abre e preenche sem internet. Aparelho
+  compartilhado: cada pessoa entra uma vez com e-mail e senha (online) e ganha
+  um token de 60 dias (`seguranca-campo-auth.ts`, HMAC com `AUTH_SECRET`); a
+  troca de pessoa no dia a dia é por PIN de 4 dígitos, guardado só no
+  aparelho. Bloqueia após 10 min parado. Rotas: `/api/seguranca/campo/entrar`,
+  `/pacote` (modelos, clientes, centros, equipamentos, funcionários) e
+  `/sincronizar` (idempotente pelo id gerado no aparelho; cada checklist vai
+  com o token de quem preencheu). No iPhone, instalar na tela inicial.
+- **Alerta** — ao chegar checklist com NC, aviso no sino de Segurança
+  (`NotificacaoSeguranca`) para os papéis; a tratativa avisa o autor.
+- **PDF** — `/checklists-seguranca/[id]`, impressão do navegador.
+- **Storage** — bucket privado **`seguranca`** (assinaturas PNG), servido por
+  `/api/seguranca/assinaturas/[id]`.
+- **Teste local em build de produção** — `next start` precisa de
+  `AUTH_TRUST_HOST=true` (a Vercel já define). Dados fictícios em
+  `.dev/seed-seguranca.sql` (só banco de desenvolvimento).
+
 ---
 
 ## 7. Convenções de código

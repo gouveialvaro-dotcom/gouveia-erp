@@ -17,6 +17,7 @@ export type Modulo =
   | "veiculos" // frota: placa, modelo e tipo
   | "obras"
   | "suprimentos" // requisição, cotação, aprovação, pedido e recebimento de compras
+  | "seguranca" // checklists digitais de equipamentos (e, depois, APR, PT, DDS e EPI)
   | "dashboards"
   | "chat"
   | "administracao"
@@ -144,6 +145,17 @@ const MATRIZ: Record<Modulo, Record<Perfil, NivelAcesso>> = {
   // porque a mesma pessoa acumula papéis e um perfil novo obrigaria a revisar
   // esta matriz inteira.
   suprimentos: {
+    comercial: "escrita",
+    engenharia: "escrita",
+    obra: "escrita",
+    atendimento: "escrita",
+    logistica: "escrita",
+    admin: "escrita",
+  },
+  // Todo mundo em campo preenche checklist. Quem trata não conformidade e
+  // mantém modelos sai dos papéis em PapelUsuarioSeguranca
+  // (lib/seguranca-auth.ts), como em Suprimentos.
+  seguranca: {
     comercial: "escrita",
     engenharia: "escrita",
     obra: "escrita",

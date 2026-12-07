@@ -14,6 +14,496 @@ export type Database = {
   }
   public: {
     Tables: {
+      Checklist: {
+        Row: {
+          autorId: string
+          centroCustoId: string | null
+          clienteId: string | null
+          dataReferencia: string
+          dispositivo: string | null
+          equipamentoDescricao: string | null
+          equipamentoId: string | null
+          id: string
+          modeloCodigo: string
+          modeloId: string
+          modeloRevisao: string
+          modeloTitulo: string
+          numero: number
+          observacoes: string | null
+          preenchidoEm: string
+          recebidoEm: string
+          situacao: Database["public"]["Enums"]["SituacaoChecklist"]
+          totalC: number
+          totalNa: number
+          totalNc: number
+          totalNi: number
+          tratadoEm: string | null
+          tratadoPorId: string | null
+          tratativa: string | null
+          veiculoId: string | null
+        }
+        Insert: {
+          autorId: string
+          centroCustoId?: string | null
+          clienteId?: string | null
+          dataReferencia: string
+          dispositivo?: string | null
+          equipamentoDescricao?: string | null
+          equipamentoId?: string | null
+          id: string
+          modeloCodigo: string
+          modeloId: string
+          modeloRevisao: string
+          modeloTitulo: string
+          numero?: never
+          observacoes?: string | null
+          preenchidoEm: string
+          recebidoEm?: string
+          situacao: Database["public"]["Enums"]["SituacaoChecklist"]
+          totalC?: number
+          totalNa?: number
+          totalNc?: number
+          totalNi?: number
+          tratadoEm?: string | null
+          tratadoPorId?: string | null
+          tratativa?: string | null
+          veiculoId?: string | null
+        }
+        Update: {
+          autorId?: string
+          centroCustoId?: string | null
+          clienteId?: string | null
+          dataReferencia?: string
+          dispositivo?: string | null
+          equipamentoDescricao?: string | null
+          equipamentoId?: string | null
+          id?: string
+          modeloCodigo?: string
+          modeloId?: string
+          modeloRevisao?: string
+          modeloTitulo?: string
+          numero?: never
+          observacoes?: string | null
+          preenchidoEm?: string
+          recebidoEm?: string
+          situacao?: Database["public"]["Enums"]["SituacaoChecklist"]
+          totalC?: number
+          totalNa?: number
+          totalNc?: number
+          totalNi?: number
+          tratadoEm?: string | null
+          tratadoPorId?: string | null
+          tratativa?: string | null
+          veiculoId?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "Checklist_autorId_fkey"
+            columns: ["autorId"]
+            isOneToOne: false
+            referencedRelation: "Usuario"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Checklist_centroCustoId_fkey"
+            columns: ["centroCustoId"]
+            isOneToOne: false
+            referencedRelation: "CentroCusto"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Checklist_clienteId_fkey"
+            columns: ["clienteId"]
+            isOneToOne: false
+            referencedRelation: "Cliente"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Checklist_equipamentoId_fkey"
+            columns: ["equipamentoId"]
+            isOneToOne: false
+            referencedRelation: "EquipamentoSeguranca"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Checklist_modeloId_fkey"
+            columns: ["modeloId"]
+            isOneToOne: false
+            referencedRelation: "ModeloChecklist"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Checklist_tratadoPorId_fkey"
+            columns: ["tratadoPorId"]
+            isOneToOne: false
+            referencedRelation: "Usuario"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Checklist_veiculoId_fkey"
+            columns: ["veiculoId"]
+            isOneToOne: false
+            referencedRelation: "Veiculo"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ChecklistAssinatura: {
+        Row: {
+          assinadoEm: string
+          caminho: string
+          checklistId: string
+          funcionarioId: string | null
+          id: string
+          nome: string
+          papel: string
+        }
+        Insert: {
+          assinadoEm: string
+          caminho: string
+          checklistId: string
+          funcionarioId?: string | null
+          id?: string
+          nome: string
+          papel: string
+        }
+        Update: {
+          assinadoEm?: string
+          caminho?: string
+          checklistId?: string
+          funcionarioId?: string | null
+          id?: string
+          nome?: string
+          papel?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ChecklistAssinatura_checklistId_fkey"
+            columns: ["checklistId"]
+            isOneToOne: false
+            referencedRelation: "Checklist"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ChecklistAssinatura_funcionarioId_fkey"
+            columns: ["funcionarioId"]
+            isOneToOne: false
+            referencedRelation: "Funcionario"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ChecklistResposta: {
+        Row: {
+          checklistId: string
+          id: string
+          itemId: string | null
+          motivos: string[]
+          observacao: string | null
+          ordem: number
+          resposta: Database["public"]["Enums"]["RespostaChecklist"]
+          secao: string | null
+          textoItem: string
+        }
+        Insert: {
+          checklistId: string
+          id?: string
+          itemId?: string | null
+          motivos?: string[]
+          observacao?: string | null
+          ordem: number
+          resposta: Database["public"]["Enums"]["RespostaChecklist"]
+          secao?: string | null
+          textoItem: string
+        }
+        Update: {
+          checklistId?: string
+          id?: string
+          itemId?: string | null
+          motivos?: string[]
+          observacao?: string | null
+          ordem?: number
+          resposta?: Database["public"]["Enums"]["RespostaChecklist"]
+          secao?: string | null
+          textoItem?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ChecklistResposta_checklistId_fkey"
+            columns: ["checklistId"]
+            isOneToOne: false
+            referencedRelation: "Checklist"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ChecklistResposta_itemId_fkey"
+            columns: ["itemId"]
+            isOneToOne: false
+            referencedRelation: "ModeloChecklistItem"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      EquipamentoSeguranca: {
+        Row: {
+          ativo: boolean
+          categoria: string
+          criadoEm: string
+          criadoPorId: string | null
+          descricao: string
+          id: string
+          identificacao: string | null
+        }
+        Insert: {
+          ativo?: boolean
+          categoria: string
+          criadoEm?: string
+          criadoPorId?: string | null
+          descricao: string
+          id?: string
+          identificacao?: string | null
+        }
+        Update: {
+          ativo?: boolean
+          categoria?: string
+          criadoEm?: string
+          criadoPorId?: string | null
+          descricao?: string
+          id?: string
+          identificacao?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "EquipamentoSeguranca_criadoPorId_fkey"
+            columns: ["criadoPorId"]
+            isOneToOne: false
+            referencedRelation: "Usuario"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ModeloChecklist: {
+        Row: {
+          assinaturas: string[]
+          ativo: boolean
+          atualizadoEm: string
+          categoria: string
+          codigo: string
+          criadoEm: string
+          exigeEquipamento: boolean
+          id: string
+          instrucoes: string | null
+          periodicidade: Database["public"]["Enums"]["PeriodicidadeChecklist"]
+          revisao: string
+          tipo: Database["public"]["Enums"]["TipoFormularioSeguranca"]
+          titulo: string
+        }
+        Insert: {
+          assinaturas?: string[]
+          ativo?: boolean
+          atualizadoEm?: string
+          categoria: string
+          codigo: string
+          criadoEm?: string
+          exigeEquipamento?: boolean
+          id?: string
+          instrucoes?: string | null
+          periodicidade?: Database["public"]["Enums"]["PeriodicidadeChecklist"]
+          revisao?: string
+          tipo?: Database["public"]["Enums"]["TipoFormularioSeguranca"]
+          titulo: string
+        }
+        Update: {
+          assinaturas?: string[]
+          ativo?: boolean
+          atualizadoEm?: string
+          categoria?: string
+          codigo?: string
+          criadoEm?: string
+          exigeEquipamento?: boolean
+          id?: string
+          instrucoes?: string | null
+          periodicidade?: Database["public"]["Enums"]["PeriodicidadeChecklist"]
+          revisao?: string
+          tipo?: Database["public"]["Enums"]["TipoFormularioSeguranca"]
+          titulo?: string
+        }
+        Relationships: [
+        ]
+      }
+      ModeloChecklistItem: {
+        Row: {
+          ativo: boolean
+          criadoEm: string
+          id: string
+          modeloId: string
+          ordem: number
+          secao: string | null
+          texto: string
+        }
+        Insert: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          modeloId: string
+          ordem: number
+          secao?: string | null
+          texto: string
+        }
+        Update: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          modeloId?: string
+          ordem?: number
+          secao?: string | null
+          texto?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ModeloChecklistItem_modeloId_fkey"
+            columns: ["modeloId"]
+            isOneToOne: false
+            referencedRelation: "ModeloChecklist"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      MotivoNaoConformidade: {
+        Row: {
+          ativo: boolean
+          criadoEm: string
+          id: string
+          itemId: string
+          ordem: number
+          texto: string
+        }
+        Insert: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          itemId: string
+          ordem?: number
+          texto: string
+        }
+        Update: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          itemId?: string
+          ordem?: number
+          texto?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "MotivoNaoConformidade_itemId_fkey"
+            columns: ["itemId"]
+            isOneToOne: false
+            referencedRelation: "ModeloChecklistItem"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      NotificacaoSeguranca: {
+        Row: {
+          checklistId: string | null
+          criadoEm: string
+          detalhe: string | null
+          geradaPorId: string | null
+          id: string
+          lidaEm: string | null
+          referencia: string
+          tipo: Database["public"]["Enums"]["TipoNotificacaoSeguranca"]
+          titulo: string
+          usuarioId: string
+        }
+        Insert: {
+          checklistId?: string | null
+          criadoEm?: string
+          detalhe?: string | null
+          geradaPorId?: string | null
+          id?: string
+          lidaEm?: string | null
+          referencia: string
+          tipo: Database["public"]["Enums"]["TipoNotificacaoSeguranca"]
+          titulo: string
+          usuarioId: string
+        }
+        Update: {
+          checklistId?: string | null
+          criadoEm?: string
+          detalhe?: string | null
+          geradaPorId?: string | null
+          id?: string
+          lidaEm?: string | null
+          referencia?: string
+          tipo?: Database["public"]["Enums"]["TipoNotificacaoSeguranca"]
+          titulo?: string
+          usuarioId?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "NotificacaoSeguranca_checklistId_fkey"
+            columns: ["checklistId"]
+            isOneToOne: false
+            referencedRelation: "Checklist"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "NotificacaoSeguranca_geradaPorId_fkey"
+            columns: ["geradaPorId"]
+            isOneToOne: false
+            referencedRelation: "Usuario"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "NotificacaoSeguranca_usuarioId_fkey"
+            columns: ["usuarioId"]
+            isOneToOne: false
+            referencedRelation: "Usuario"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      PapelUsuarioSeguranca: {
+        Row: {
+          criadoEm: string
+          criadoPorId: string | null
+          id: string
+          papel: Database["public"]["Enums"]["PapelSeguranca"]
+          usuarioId: string
+        }
+        Insert: {
+          criadoEm?: string
+          criadoPorId?: string | null
+          id?: string
+          papel: Database["public"]["Enums"]["PapelSeguranca"]
+          usuarioId: string
+        }
+        Update: {
+          criadoEm?: string
+          criadoPorId?: string | null
+          id?: string
+          papel?: Database["public"]["Enums"]["PapelSeguranca"]
+          usuarioId?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "PapelUsuarioSeguranca_criadoPorId_fkey"
+            columns: ["criadoPorId"]
+            isOneToOne: false
+            referencedRelation: "Usuario"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "PapelUsuarioSeguranca_usuarioId_fkey"
+            columns: ["usuarioId"]
+            isOneToOne: false
+            referencedRelation: "Usuario"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       AlertaUsina: {
         Row: {
           abertoEm: string
@@ -3813,6 +4303,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      seguranca_registrar_checklist: {
+        Args: { p_autor_id: string; p_dados: Json }
+        Returns: Json
+      }
       conversas_do_usuario: {
         Args: { p_usuario_id: string }
         Returns: {
@@ -3886,6 +4380,31 @@ export type Database = {
       }
     }
     Enums: {
+      PapelSeguranca:
+        | "responsavel_frota"
+        | "gestor_sms"
+      TipoFormularioSeguranca:
+        | "checklist"
+        | "apr"
+        | "pt"
+        | "dds"
+        | "epi"
+      PeriodicidadeChecklist:
+        | "diaria"
+        | "semanal"
+        | "eventual"
+      RespostaChecklist:
+        | "c"
+        | "nc"
+        | "na"
+        | "ni"
+      SituacaoChecklist:
+        | "conforme"
+        | "pendente"
+        | "tratada"
+      TipoNotificacaoSeguranca:
+        | "nao_conformidade"
+        | "nc_tratada"
       FormaPagamento:
         | "boleto"
         | "pix"
@@ -4132,6 +4651,12 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      PapelSeguranca: ["responsavel_frota", "gestor_sms"],
+      TipoFormularioSeguranca: ["checklist", "apr", "pt", "dds", "epi"],
+      PeriodicidadeChecklist: ["diaria", "semanal", "eventual"],
+      RespostaChecklist: ["c", "nc", "na", "ni"],
+      SituacaoChecklist: ["conforme", "pendente", "tratada"],
+      TipoNotificacaoSeguranca: ["nao_conformidade", "nc_tratada"],
       FormaPagamento: ["boleto", "pix", "transferencia", "cartao_credito", "cartao_debito", "dinheiro", "cheque"],
       DecisaoAprovacao: ["aprovada", "devolvida", "recusada"],
       DirecaoInteracao: ["cliente", "concessionaria", "interno"],
