@@ -5,6 +5,7 @@ import { LogOut } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { SinoNotificacoes } from "@/components/pos-venda/sino-notificacoes";
 import { SinoSuprimentos } from "@/components/suprimentos/sino-suprimentos";
+import { SinoSeguranca } from "@/components/seguranca/sino-seguranca";
 import { Button } from "@/components/ui/button";
 import {
   Avatar,
@@ -27,12 +28,15 @@ export function Topbar({
   perfil,
   mostrarNotificacoes,
   mostrarSuprimentos = true,
+  mostrarSeguranca = false,
 }: {
   nome: string;
   perfil: Perfil;
   mostrarNotificacoes: boolean;
   /** Falso quando o administrador escondeu Suprimentos desta pessoa. */
   mostrarSuprimentos?: boolean;
+  /** Falso quando o administrador escondeu Segurança desta pessoa. */
+  mostrarSeguranca?: boolean;
 }) {
   const tituloPagina = useTituloPagina();
 
@@ -68,6 +72,7 @@ export function Topbar({
         {/* Suprimentos é aberto a todos os perfis (qualquer um requisita), então
             o sino dele não depende de permissão como o do pós-venda. */}
         {mostrarSuprimentos && <SinoSuprimentos />}
+        {mostrarSeguranca && <SinoSeguranca />}
         {/* O nome some no estreito: com título na barra, os dois brigam pela
             mesma linha e o título é que precisa da largura. */}
         <div className="hidden flex-col items-end leading-tight sm:flex">

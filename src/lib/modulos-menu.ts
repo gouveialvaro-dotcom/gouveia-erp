@@ -21,6 +21,7 @@ export type ChaveMenu =
   | "obras"
   | "programacao"
   | "suprimentos"
+  | "seguranca"
   | "chat"
   | "dashboards";
 
@@ -32,6 +33,7 @@ export const MODULOS_MENU: { chave: ChaveMenu; titulo: string; modulos: Modulo[]
   { chave: "obras", titulo: "Obras", modulos: ["obras"] },
   { chave: "programacao", titulo: "Programação", modulos: ["programacao"] },
   { chave: "suprimentos", titulo: "Suprimentos", modulos: ["suprimentos"] },
+  { chave: "seguranca", titulo: "Segurança", modulos: ["seguranca"] },
   { chave: "chat", titulo: "Chat", modulos: ["chat"] },
   { chave: "dashboards", titulo: "Dashboards", modulos: ["dashboards"] },
 ];

@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   MessagesSquare,
   ShoppingCart,
+  ClipboardCheck,
   SunMedium,
   Truck,
   Zap,
@@ -64,6 +65,7 @@ const ITENS: ItemNav[] = [
   { titulo: "Obras", href: "/obras", icone: HardHat, modulos: ["obras"], chave: "obras" },
   { titulo: "Programação", href: "/programacao", icone: Truck, modulos: ["programacao"], chave: "programacao" },
   { titulo: "Suprimentos", href: "/suprimentos", icone: ShoppingCart, modulos: ["suprimentos"], chave: "suprimentos" },
+  { titulo: "Segurança", href: "/seguranca", icone: ClipboardCheck, modulos: ["seguranca"], chave: "seguranca" },
   { titulo: "Chat", href: "/chat", icone: MessagesSquare, modulos: ["chat"], chave: "chat" },
   { titulo: "Dashboards", href: "/dashboards", icone: LayoutDashboard, modulos: ["dashboards"], chave: "dashboards" },
   // Visível para todo mundo por causa de "conta": quem não é admin entra só
