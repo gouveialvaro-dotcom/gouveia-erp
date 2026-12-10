@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { coletarJanela, janelaDoHorario } from "@/lib/monitoramento-coleta";
 import { coletarHora } from "@/lib/monitoramento-horaria";
+import { coletarInversores } from "@/lib/monitoramento-inversor";
 import { JANELAS, type JanelaColetaUsina } from "@/lib/monitoramento";
 
 // Coleta agendada das usinas monitoradas.
@@ -30,7 +31,12 @@ import { JANELAS, type JanelaColetaUsina } from "@/lib/monitoramento";
 // hora em hora. Minuto 5 de propósito: não bate com as janelas (:00) nem com as
 // retentativas (:15), para não haver duas chamadas simultâneas à API.
 //
-// São 6 entradas de cron das janelas, mais a horária. O plano Hobby da Vercel permite 2 e só diário; isto
+// COLETA DOS INVERSORES: "8,23,38,53 9-21 * * *" com ?inversores=1 → 06:08 a
+// 18:53 local, de 15 em 15 minutos. Minutos 8/23/38/53 pelo mesmo motivo: não
+// cair junto das janelas (:00, :15) nem da horária (:05). O slot gravado é o
+// quarto de hora (06:08 → slot das 06:00).
+//
+// São 6 entradas de cron das janelas, mais a horária e a dos inversores. O plano Hobby da Vercel permite 2 e só diário; isto
 // exige o plano Pro. Sem ele, a alternativa é um agendador externo chamando
 // esta mesma rota com o header x-cron-secret.
 
@@ -63,6 +69,12 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
+
+  // Coleta de 15 em 15 minutos de cada inversor (tensões, MPPT, strings).
+  if (url.searchParams.get("inversores") === "1") {
+    const resultado = await coletarInversores({ forcar: url.searchParams.get("forcar") === "1" });
+    return NextResponse.json(resultado);
+  }
 
   // Coleta horária (06h–18h): online/offline, potência agora, energia até agora.
   if (url.searchParams.get("horaria") === "1") {

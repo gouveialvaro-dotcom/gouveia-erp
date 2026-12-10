@@ -535,6 +535,123 @@ export async function listarDispositivos(psId: string): Promise<Resultado<Dispos
   return { ok: true, dados: dispositivos };
 }
 
+// --- Tempo real por inversor ----------------------------------------------
+//
+// Contrato descoberto contra a conta real em 10/12/2026:
+//
+// - getDeviceRealTimeData com device_type 1 (inversor), ps_key_list e
+//   point_id_list. Limites: 50 ps_keys e 100 pontos por chamada (acima disso,
+//   result_code 010). 50 inversores respondem em menos de 1 s.
+// - Os valores vêm como texto solto ("214.5"), NÃO embrulhados em {unit,value}:
+//   a unidade é fixa por ponto e vem do catálogo getOpenPointInfo (abaixo).
+// - Ponto que o modelo não tem simplesmente não vem na resposta. Um monofásico
+//   manda só a fase A, e os residenciais (SG…RS, SG…K-D) não informam corrente
+//   por string — só por MPPT.
+// - INVERSOR FORA DO AR DEVOLVE O ÚLTIMO VALOR RECEBIDO, mesmo de meses atrás
+//   (um da conta estava parado em 09/04/2024 com tensão e corrente "normais").
+//   O único sinal disso é o device_time. Ver dadoNovo em monitoramento-inversor.
+// - device_time ("20261210145000") é o relógio do inversor, no fuso que o
+//   instalador configurou: a maioria em horário de Brasília, alguns 1h adiante.
+
+/** Pontos do catálogo do tipo inversor (getOpenPointInfo, device_type 1). */
+export const PONTO = {
+  energiaDiaWh: 1,
+  energiaTotalWh: 2,
+  temperaturaInternaC: 4,
+  tensaoFaseA: 18,
+  tensaoFaseB: 19,
+  tensaoFaseC: 20,
+  potenciaAtivaW: 24,
+  statusOperacao: 29,
+  energiaMesWh: 87,
+  isolamentoKohm: 94,
+} as const;
+
+/** MPPT 1 a 10: tensão (V) e corrente (A). Os três primeiros ficam fora da sequência. */
+export const PONTOS_MPPT_TENSAO = [5, 7, 9, 45, 47, 49, 51, 53, 55, 57];
+export const PONTOS_MPPT_CORRENTE = [6, 8, 10, 46, 48, 50, 52, 54, 56, 58];
+
+/** String 1 a 18: corrente (A) — 17 e 18 ficam fora da sequência — e tensão (V). */
+export const PONTOS_STRING_CORRENTE = [
+  70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 92, 93,
+];
+export const PONTOS_STRING_TENSAO = [
+  96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113,
+];
+
+const TODOS_OS_PONTOS = [
+  ...Object.values(PONTO),
+  ...PONTOS_MPPT_TENSAO,
+  ...PONTOS_MPPT_CORRENTE,
+  ...PONTOS_STRING_CORRENTE,
+  ...PONTOS_STRING_TENSAO,
+].map(String);
+
+const MAX_INVERSORES_POR_CHAMADA = 50;
+
+export type LeituraTempoReal = {
+  psKey: string;
+  /** device_time cru ("YYYYMMDDHHmmss"), sem fuso. */
+  horaDispositivo: string | null;
+  /** dev_fault_status cru. */
+  statusFalha: number | null;
+  /** Ponto → valor. Ponto ausente na resposta não entra no mapa. */
+  pontos: Map<number, number>;
+};
+
+export type ResultadoTempoReal = {
+  leituras: LeituraTempoReal[];
+  /** ps_keys que a API listou em fail_ps_key_list. */
+  falharam: string[];
+};
+
+/** Leitura atual de vários inversores, em lotes de 50. */
+export async function lerTempoRealInversores(
+  psKeys: string[]
+): Promise<Resultado<ResultadoTempoReal>> {
+  const resultado: ResultadoTempoReal = { leituras: [], falharam: [] };
+
+  for (let i = 0; i < psKeys.length; i += MAX_INVERSORES_POR_CHAMADA) {
+    const lote = psKeys.slice(i, i + MAX_INVERSORES_POR_CHAMADA);
+    const resposta = await chamarAutenticado<Registro>("/openapi/getDeviceRealTimeData", {
+      device_type: 1,
+      ps_key_list: lote,
+      point_id_list: TODOS_OS_PONTOS,
+    });
+    if (!resposta.ok) return resposta;
+
+    for (const chave of Array.isArray(resposta.dados?.fail_ps_key_list)
+      ? resposta.dados.fail_ps_key_list
+      : []) {
+      const psKey = texto(chave);
+      if (psKey) resultado.falharam.push(psKey);
+    }
+
+    for (const item of comoLista(resposta.dados?.device_point_list)) {
+      const ponto = (item.device_point ?? {}) as Registro;
+      const psKey = texto(ponto.ps_key);
+      if (!psKey) continue;
+
+      const pontos = new Map<number, number>();
+      for (const [chave, valor] of Object.entries(ponto)) {
+        const casou = /^p(\d+)$/.exec(chave);
+        if (!casou) continue;
+        const numero = numeroCru(valor);
+        if (numero !== null) pontos.set(Number(casou[1]), numero);
+      }
+
+      resultado.leituras.push({
+        psKey,
+        horaDispositivo: texto(ponto.device_time),
+        statusFalha: inteiro(ponto.dev_fault_status),
+        pontos,
+      });
+    }
+  }
+
+  return { ok: true, dados: resultado };
+}
+
 // --- Diagnóstico ----------------------------------------------------------
 
 export type Diagnostico = {

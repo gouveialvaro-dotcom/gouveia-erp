@@ -1897,6 +1897,50 @@ export type Database = {
           },
         ]
       }
+      InversorMonitorado: {
+        Row: {
+          ativo: boolean
+          criadoEm: string
+          id: string
+          modelo: string | null
+          nome: string | null
+          numeroSerie: string | null
+          psKey: string
+          usinaMonitoradaId: string
+          verificadoEm: string
+        }
+        Insert: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          modelo?: string | null
+          nome?: string | null
+          numeroSerie?: string | null
+          psKey: string
+          usinaMonitoradaId: string
+          verificadoEm?: string
+        }
+        Update: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          modelo?: string | null
+          nome?: string | null
+          numeroSerie?: string | null
+          psKey?: string
+          usinaMonitoradaId?: string
+          verificadoEm?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "InversorMonitorado_usinaMonitoradaId_fkey"
+            columns: ["usinaMonitoradaId"]
+            isOneToOne: false
+            referencedRelation: "UsinaMonitorada"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       Kit: {
         Row: {
           atualizadoEm: string
@@ -2014,6 +2058,89 @@ export type Database = {
             columns: ["usinaMonitoradaId"]
             isOneToOne: false
             referencedRelation: "UsinaMonitorada"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      LeituraInversor: {
+        Row: {
+          coletadoEm: string
+          dadoNovo: boolean
+          dataRef: string
+          energiaDiaKwh: number | null
+          energiaMesKwh: number | null
+          energiaTotalKwh: number | null
+          horaDispositivo: string | null
+          id: string
+          inversorMonitoradoId: string
+          isolamentoKohm: number | null
+          mpptCorrente: (number | null)[] | null
+          mpptTensao: (number | null)[] | null
+          potenciaAtivaKw: number | null
+          slot: number
+          statusFalha: number | null
+          statusOperacao: number | null
+          stringCorrente: (number | null)[] | null
+          stringTensao: (number | null)[] | null
+          temperaturaInternaC: number | null
+          tensaoFaseA: number | null
+          tensaoFaseB: number | null
+          tensaoFaseC: number | null
+        }
+        Insert: {
+          coletadoEm?: string
+          dadoNovo: boolean
+          dataRef: string
+          energiaDiaKwh?: number | null
+          energiaMesKwh?: number | null
+          energiaTotalKwh?: number | null
+          horaDispositivo?: string | null
+          id?: string
+          inversorMonitoradoId: string
+          isolamentoKohm?: number | null
+          mpptCorrente?: (number | null)[] | null
+          mpptTensao?: (number | null)[] | null
+          potenciaAtivaKw?: number | null
+          slot: number
+          statusFalha?: number | null
+          statusOperacao?: number | null
+          stringCorrente?: (number | null)[] | null
+          stringTensao?: (number | null)[] | null
+          temperaturaInternaC?: number | null
+          tensaoFaseA?: number | null
+          tensaoFaseB?: number | null
+          tensaoFaseC?: number | null
+        }
+        Update: {
+          coletadoEm?: string
+          dadoNovo?: boolean
+          dataRef?: string
+          energiaDiaKwh?: number | null
+          energiaMesKwh?: number | null
+          energiaTotalKwh?: number | null
+          horaDispositivo?: string | null
+          id?: string
+          inversorMonitoradoId?: string
+          isolamentoKohm?: number | null
+          mpptCorrente?: (number | null)[] | null
+          mpptTensao?: (number | null)[] | null
+          potenciaAtivaKw?: number | null
+          slot?: number
+          statusFalha?: number | null
+          statusOperacao?: number | null
+          stringCorrente?: (number | null)[] | null
+          stringTensao?: (number | null)[] | null
+          temperaturaInternaC?: number | null
+          tensaoFaseA?: number | null
+          tensaoFaseB?: number | null
+          tensaoFaseC?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "LeituraInversor_inversorMonitoradoId_fkey"
+            columns: ["inversorMonitoradoId"]
+            isOneToOne: false
+            referencedRelation: "InversorMonitorado"
             referencedColumns: ["id"]
           },
         ]

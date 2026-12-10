@@ -7,6 +7,7 @@
     { "path": "/api/monitoramento/coletar?janela=meio_dia", "schedule": "15 15 * * *" },
     { "path": "/api/monitoramento/coletar?janela=fim_tarde", "schedule": "0 21 * * *" },
     { "path": "/api/monitoramento/coletar?janela=fim_tarde", "schedule": "15 21 * * *" },
-    { "path": "/api/monitoramento/coletar?horaria=1", "schedule": "5 9-21 * * *" }
+    { "path": "/api/monitoramento/coletar?horaria=1", "schedule": "5 9-21 * * *" },
+    { "path": "/api/monitoramento/coletar?inversores=1", "schedule": "8,23,38,53 9-21 * * *" }
   ]
 }
