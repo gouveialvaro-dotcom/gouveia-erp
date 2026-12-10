@@ -70,7 +70,8 @@ export default async function PaginaAlertasWhatsapp({
         <p className="mt-1 text-muted-foreground">
           Vão para o WhatsApp só os alertas <strong>críticos</strong>: inversor em falha e fase sem
           tensão (0 V). Os demais (tensão fora da faixa, potência baixa, offline) ficam no painel.
-          Cada alerta é avisado uma vez, quando abre, pelo número corporativo do pós-venda.
+          Cada alerta é avisado uma vez, quando abre, e de novo quando normaliza (✅), pelo
+          número corporativo do pós-venda. Tensão na faixa crítica fica só no painel.
         </p>
         <p className="mt-2">
           Hoje recebem: <strong>{marcados}</strong> usuário(s) e <strong>{gruposAtivos}</strong>{" "}

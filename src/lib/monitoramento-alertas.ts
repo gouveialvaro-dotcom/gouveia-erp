@@ -4,12 +4,13 @@
 //   1. avalia os inversores com a MESMA função do painel;
 //   2. abre AlertaInversor para ocorrência nova, atualiza "vistoEm" da que
 //      continua e fecha a que sumiu há 30 minutos;
-//   3. avisa por WhatsApp SÓ os críticos recém-abertos (decisão de 10/12/2026),
+//   3. avisa por WhatsApp SÓ os críticos (decisão de 10/12/2026): quando abrem
+//      e quando normalizam — este último só para quem recebeu a abertura —,
 //      para os usuários marcados e os grupos cadastrados na aba Alertas
 //      WhatsApp.
 //
-// Um aviso por alerta, na abertura. Não há reaviso: o grupo de plantão não
-// pode virar ruído, senão ninguém mais lê.
+// Um aviso na abertura e um na normalização. Não há reaviso: o grupo de
+// plantão não pode virar ruído, senão ninguém mais lê.
 
 import { supabase } from "@/lib/supabase";
 import { avaliarInversoresDoDia } from "@/lib/monitoramento-avaliacao";
@@ -32,6 +33,8 @@ export type ResultadoAlertas = {
   abertos: number;
   resolvidos: number;
   criticosNovos: number;
+  /** Críticos avisados que fecharam nesta coleta (mensagem de normalizado). */
+  criticosNormalizados: number;
   enviados: number;
   falhasEnvio: number;
   /** Crítico novo sem nenhum destino cadastrado: ninguém foi avisado. */
@@ -59,6 +62,7 @@ export async function processarAlertasInversores(
     abertos: 0,
     resolvidos: 0,
     criticosNovos: 0,
+    criticosNormalizados: 0,
     enviados: 0,
     falhasEnvio: 0,
     semDestino: false,
@@ -106,7 +110,7 @@ export async function processarAlertasInversores(
     avaliarInversoresDoDia(ids, hoje),
     supabase
       .from("AlertaInversor")
-      .select("id, inversorMonitoradoId, chave, gravidade, vistoEm")
+      .select("id, inversorMonitoradoId, chave, gravidade, mensagem, abertoEm, vistoEm, notificadoEm")
       .in("inversorMonitoradoId", ids)
       .is("resolvidoEm", null),
   ]);
@@ -145,17 +149,46 @@ export async function processarAlertasInversores(
   // Sumiu há 30 minutos: fecha. Offline fecha quando volta o dado; os outros
   // de um inversor offline ficam abertos até ele voltar a falar.
   const limite = agora.getTime() - MINUTOS_PARA_ENCERRAR * 60_000;
-  const paraResolver = (abertosData ?? [])
+  const resolvidos = (abertosData ?? [])
     .filter((a) => !vistos.has(`${a.inversorMonitoradoId}|${a.chave}`))
     .filter((a) => a.chave === "offline" || !offline.has(a.inversorMonitoradoId))
-    .filter((a) => Date.parse(a.vistoEm) <= limite)
-    .map((a) => a.id);
-  if (paraResolver.length) {
+    .filter((a) => Date.parse(a.vistoEm) <= limite);
+  if (resolvidos.length) {
     const { error } = await supabase
       .from("AlertaInversor")
       .update({ resolvidoEm: agoraIso })
-      .in("id", paraResolver);
-    if (!error) resultado.resolvidos = paraResolver.length;
+      .in(
+        "id",
+        resolvidos.map((a) => a.id)
+      );
+    if (!error) {
+      resultado.resolvidos = resolvidos.length;
+
+      // Normalizado: só o crítico cuja abertura foi de fato avisada. Avisar o
+      // fim de um problema que ninguém soube que começou só confunde.
+      const normalizados = resolvidos.filter(
+        (a) => a.gravidade === "critico" && a.notificadoEm !== null && contexto.has(a.inversorMonitoradoId)
+      );
+      if (normalizados.length) {
+        resultado.criticosNormalizados = normalizados.length;
+        const envio = await avisarCriticos(
+          mensagemNormalizados(
+            normalizados.map((a) => ({
+              ...contexto.get(a.inversorMonitoradoId)!,
+              problema: a.mensagem,
+              abertoEm: a.abertoEm,
+            })),
+            agora,
+            slotAtual,
+            hoje
+          ),
+          normalizados[0].id
+        );
+        resultado.enviados += envio.enviados;
+        resultado.falhasEnvio += envio.falhas;
+        if (envio.erro) resultado.erro = envio.erro;
+      }
+    }
   }
 
   if (!novos.length) return resultado;
@@ -189,20 +222,23 @@ export async function processarAlertasInversores(
     hoje
   );
   const envio = await avisarCriticos(texto, criticos[0].id);
-  resultado.enviados = envio.enviados;
-  resultado.falhasEnvio = envio.falhas;
+  resultado.enviados += envio.enviados;
+  resultado.falhasEnvio += envio.falhas;
   resultado.semDestino = envio.semDestino;
   if (envio.erro) resultado.erro = envio.erro;
 
-  // Marcado mesmo sem destino: quem for cadastrado depois não recebe uma
-  // enxurrada de alertas antigos.
-  await supabase
-    .from("AlertaInversor")
-    .update({ notificadoEm: agoraIso })
-    .in(
-      "id",
-      criticos.map((a) => a.id)
-    );
+  // notificadoEm = a abertura chegou a ser despachada para alguém. Sem destino
+  // fica nulo, e por isso o "normalizado" desse alerta também não sai. Não há
+  // reenvio da abertura: quem for cadastrado depois não recebe alerta antigo.
+  if (!envio.semDestino) {
+    await supabase
+      .from("AlertaInversor")
+      .update({ notificadoEm: agoraIso })
+      .in(
+        "id",
+        criticos.map((a) => a.id)
+      );
+  }
 
   return resultado;
 }
@@ -245,6 +281,60 @@ export function mensagemCriticos(itens: ItemCritico[], slot: number | null, hoje
   ]
     .filter((l) => l !== null)
     .join("\n");
+}
+
+type ItemNormalizado = ItemCritico & { abertoEm: string };
+
+const FUSO = "America/Sao_Paulo";
+
+/** "14:45" se foi hoje, "09/12 14:45" se foi antes. */
+function momento(iso: string, hoje: string) {
+  const d = new Date(iso);
+  const dia = d.toLocaleDateString("sv-SE", { timeZone: FUSO });
+  const hora = d.toLocaleTimeString("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit" });
+  return dia === hoje ? hora : `${dia.slice(8, 10)}/${dia.slice(5, 7)} ${hora}`;
+}
+
+function duracao(minutos: number) {
+  if (minutos < 60) return `${minutos} min`;
+  const horas = Math.floor(minutos / 60);
+  if (horas < 48) return `${horas}h${String(minutos % 60).padStart(2, "0")}`;
+  return `${Math.floor(horas / 24)} dias`;
+}
+
+/** Fim dos críticos avisados, agrupados por usina, com quanto tempo duraram. */
+export function mensagemNormalizados(
+  itens: ItemNormalizado[],
+  agora: Date,
+  slot: number | null,
+  hoje: string
+) {
+  const porUfv = new Map<string, ItemNormalizado[]>();
+  for (const item of itens) {
+    const chave = `${item.cliente}|${item.ufv}`;
+    const lista = porUfv.get(chave) ?? [];
+    lista.push(item);
+    porUfv.set(chave, lista);
+  }
+
+  const blocos = [...porUfv.values()].map((lista) => {
+    const { cliente, ufv } = lista[0];
+    const linhas = lista.map((i) => {
+      const inversor = i.planta === ufv ? "Inversor" : i.planta;
+      const minutos = Math.max(0, Math.round((agora.getTime() - Date.parse(i.abertoEm)) / 60_000));
+      return `• ${inversor}${i.modelo ? ` (${i.modelo})` : ""}: ${i.problema} — desde ${momento(i.abertoEm, hoje)}, durou ${duracao(minutos)}`;
+    });
+    return [`*${cliente}*`, `UFV ${ufv}`, ...linhas].join("\n");
+  });
+
+  const quando = `${slot === null ? "" : `${horarioDoSlot(slot)} de `}${formatarData(hoje)}`;
+  return [
+    "✅ *NORMALIZADO — USINA*",
+    "",
+    blocos.join("\n\n"),
+    "",
+    `Sem o problema desde a coleta das ${quando}.`,
+  ].join("\n");
 }
 
 // --- Envio -------------------------------------------------------------------
