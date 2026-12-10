@@ -18,6 +18,8 @@ const ITENS = [
   // continua sendo escrita em "administracao", conferida na página e em cada
   // Server Action.
   { titulo: "Cadastro de usinas", href: "/monitoramento/cadastro", somenteAdmin: true },
+  // Quem recebe os alertas críticos no WhatsApp (usuários e grupos).
+  { titulo: "Alertas WhatsApp", href: "/monitoramento/alertas-whatsapp", somenteAdmin: true },
 ];
 
 /** Rotas filhas com nome próprio — tudo que não é uma delas é detalhe de usina. */

@@ -22,6 +22,10 @@ import {
 } from "@/lib/isolarcloud";
 import { SELECT_USINA_COLETA } from "@/lib/monitoramento-coleta";
 import { dataRefBrasil, elegivelParaColeta, minutosDoDiaBrasil } from "@/lib/monitoramento";
+import { horarioDoSlot } from "@/lib/monitoramento-analise";
+import { processarAlertasInversores, type ResultadoAlertas } from "@/lib/monitoramento-alertas";
+
+export { horarioDoSlot };
 
 /** Faixa da coleta: slot 24 (06:00) a 75 (18:45). */
 export const SLOT_INICIO = 24;
@@ -69,16 +73,14 @@ export type ResultadoColetaInversores = {
   semRetorno: string[];
   /** Falha de COLETA (API, rede, banco) — nunca é inversor em falha. */
   erro: string | null;
+  /** Alertas abertos/fechados e avisos de WhatsApp desta coleta. */
+  alertas: ResultadoAlertas | null;
 };
 
 export function slotBrasil(instante: Date = new Date()) {
   return Math.floor(minutosDoDiaBrasil(instante) / 15);
 }
 
-export function horarioDoSlot(slot: number) {
-  const minutos = slot * 15;
-  return `${String(Math.floor(minutos / 60)).padStart(2, "0")}:${String(minutos % 60).padStart(2, "0")}`;
-}
 
 export async function coletarInversores(
   opcoes: { agora?: Date; forcar?: boolean } = {}
@@ -100,6 +102,7 @@ export async function coletarInversores(
     semDadoNovo: 0,
     semRetorno: [],
     erro: null,
+    alertas: null,
   };
 
   // À noite todo inversor dorme e devolve dado velho: gravar isso só encheria
@@ -210,6 +213,17 @@ export async function coletarInversores(
       return resultado;
     }
     resultado.gravadas = linhas.length;
+  }
+
+  // Só com a coleta gravada: julgar sem as leituras desta rodada fecharia
+  // alertas por falta de dado, não por o problema ter passado.
+  if (resultado.gravadas) {
+    try {
+      resultado.alertas = await processarAlertasInversores(hoje, agora);
+    } catch (erro) {
+      // A leitura já está salva; erro nos alertas não pode derrubar a coleta.
+      resultado.erro = `Falha ao processar alertas: ${erro instanceof Error ? erro.message : String(erro)}`;
+    }
   }
 
   return resultado;

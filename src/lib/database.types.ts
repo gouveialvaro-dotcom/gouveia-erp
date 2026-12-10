@@ -504,6 +504,50 @@ export type Database = {
           },
         ]
       }
+      AlertaInversor: {
+        Row: {
+          abertoEm: string
+          chave: string
+          gravidade: string
+          id: string
+          inversorMonitoradoId: string
+          mensagem: string
+          notificadoEm: string | null
+          resolvidoEm: string | null
+          vistoEm: string
+        }
+        Insert: {
+          abertoEm?: string
+          chave: string
+          gravidade: string
+          id?: string
+          inversorMonitoradoId: string
+          mensagem: string
+          notificadoEm?: string | null
+          resolvidoEm?: string | null
+          vistoEm?: string
+        }
+        Update: {
+          abertoEm?: string
+          chave?: string
+          gravidade?: string
+          id?: string
+          inversorMonitoradoId?: string
+          mensagem?: string
+          notificadoEm?: string | null
+          resolvidoEm?: string | null
+          vistoEm?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "AlertaInversor_inversorMonitoradoId_fkey"
+            columns: ["inversorMonitoradoId"]
+            isOneToOne: false
+            referencedRelation: "InversorMonitorado"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       AlertaUsina: {
         Row: {
           abertoEm: string
@@ -1474,6 +1518,7 @@ export type Database = {
       }
       EnvioWhatsapp: {
         Row: {
+          alertaInversorId: string | null
           alertaUsinaId: string | null
           criadoEm: string
           enviadoEm: string | null
@@ -1489,6 +1534,7 @@ export type Database = {
           usuarioId: string | null
         }
         Insert: {
+          alertaInversorId?: string | null
           alertaUsinaId?: string | null
           criadoEm?: string
           enviadoEm?: string | null
@@ -1504,6 +1550,7 @@ export type Database = {
           usuarioId?: string | null
         }
         Update: {
+          alertaInversorId?: string | null
           alertaUsinaId?: string | null
           criadoEm?: string
           enviadoEm?: string | null
@@ -1741,6 +1788,31 @@ export type Database = {
             referencedRelation: "Funcao"
             referencedColumns: ["id"]
           },
+        ]
+      }
+      GrupoAlertaWhatsapp: {
+        Row: {
+          ativo: boolean
+          criadoEm: string
+          id: string
+          jid: string
+          nome: string
+        }
+        Insert: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          jid: string
+          nome: string
+        }
+        Update: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          jid?: string
+          nome?: string
+        }
+        Relationships: [
         ]
       }
       Indisponibilidade: {
@@ -4347,6 +4419,7 @@ export type Database = {
           notificaWhatsappSemDono: boolean
           perfil: Database["public"]["Enums"]["PerfilUsuario"]
           recebeProgramacao: boolean
+          recebeAlertaCritico: boolean
           senhaHash: string
           telefone: string | null
         }
@@ -4363,6 +4436,7 @@ export type Database = {
           notificaWhatsappSemDono?: boolean
           perfil: Database["public"]["Enums"]["PerfilUsuario"]
           recebeProgramacao?: boolean
+          recebeAlertaCritico?: boolean
           senhaHash: string
           telefone?: string | null
         }
@@ -4379,6 +4453,7 @@ export type Database = {
           notificaWhatsappSemDono?: boolean
           perfil?: Database["public"]["Enums"]["PerfilUsuario"]
           recebeProgramacao?: boolean
+          recebeAlertaCritico?: boolean
           senhaHash?: string
           telefone?: string | null
         }

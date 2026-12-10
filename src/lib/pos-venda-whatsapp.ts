@@ -111,6 +111,8 @@ export function formatarTelefone(bruto: string | null | undefined) {
 
 /** Número no formato que o gateway espera no envio: só dígitos, com DDI. */
 export function telefoneParaEnvio(telefoneExibicao: string) {
+  // Grupo de WhatsApp (alerta crítico de usina) passa direto: ver ehGrupo em uazapi.ts.
+  if (telefoneExibicao.endsWith("@g.us")) return telefoneExibicao.trim();
   const d = apenasDigitos(telefoneExibicao);
   return d.startsWith("55") ? d : `55${d}`;
 }

@@ -83,10 +83,18 @@ function idExterno(dados: unknown): string | null {
 
 export type EnvioTexto = { ok: true; idExterno: string | null } | { ok: false; erro: string };
 
-/** POST /send/text — o único envio que a Fase 1 faz. */
+/** Identificador de grupo do WhatsApp ("120363…@g.us"). */
+export function ehGrupo(destino: string) {
+  return destino.endsWith("@g.us");
+}
+
+/**
+ * POST /send/text. Aceita telefone ou grupo: o grupo vai com o "@g.us" intacto
+ * — reduzido a dígitos, ele viraria um "telefone" que não existe.
+ */
 export async function enviarTexto(numero: string, texto: string): Promise<EnvioTexto> {
   const resposta = await chamar("/send/text", {
-    number: apenasDigitos(numero),
+    number: ehGrupo(numero) ? numero.trim() : apenasDigitos(numero),
     text: texto,
   });
 
@@ -169,4 +177,50 @@ export async function enviarMidia(
 
   if (!resposta.ok) return { ok: false, erro: resposta.erro };
   return { ok: true, idExterno: idExterno(resposta.dados) };
+}
+
+export type GrupoWhatsapp = { jid: string; nome: string };
+
+/**
+ * GET /group/list — grupos de que o número corporativo participa. Só leitura:
+ * é o que a tela de alertas oferece para escolher. Grupo em que o número não
+ * está não aparece aqui, e é justamente o que não daria para receber mensagem.
+ */
+export async function listarGrupos(): Promise<
+  { ok: true; grupos: GrupoWhatsapp[] } | { ok: false; erro: string }
+> {
+  if (!gatewayConfigurado()) {
+    return { ok: false, erro: "Integração do WhatsApp não configurada (UAZAPI_URL/UAZAPI_TOKEN)." };
+  }
+  try {
+    const resposta = await fetch(
+      `${URL_BASE.replace(/\/$/, "")}/group/list?noparticipants=true`,
+      {
+        headers: { token: TOKEN },
+        signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
+        cache: "no-store",
+      }
+    );
+    if (!resposta.ok) return { ok: false, erro: `HTTP ${resposta.status} ao listar grupos.` };
+
+    const dados = (await resposta.json()) as unknown;
+    const lista = Array.isArray(dados)
+      ? dados
+      : ((dados as { groups?: unknown })?.groups ?? []);
+    const grupos = (Array.isArray(lista) ? lista : [])
+      .map((g) => {
+        const registro = (g ?? {}) as Record<string, unknown>;
+        const jid = String(registro.JID ?? registro.jid ?? "");
+        const nome = String(registro.Name ?? registro.name ?? registro.subject ?? jid);
+        return { jid, nome };
+      })
+      .filter((g) => g.jid.endsWith("@g.us"))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    return { ok: true, grupos };
+  } catch (erro) {
+    return {
+      ok: false,
+      erro: erro instanceof Error ? erro.message : "Falha de rede ao listar os grupos.",
+    };
+  }
 }

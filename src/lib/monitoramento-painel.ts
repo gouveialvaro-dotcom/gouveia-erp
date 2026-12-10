@@ -8,14 +8,8 @@ import { supabase } from "@/lib/supabase";
 import { carregarPainel, type UsinaAgrupada } from "@/lib/monitoramento-servidor";
 import { dataRefBrasil } from "@/lib/monitoramento";
 import { somarDias } from "@/lib/pos-venda";
-import {
-  avaliarInversor,
-  DIAS_REFERENCIA_POTENCIA,
-  referenciasDePotencia,
-  type LeituraParaAnalise,
-  type Ocorrencia,
-  type StatusInversor,
-} from "@/lib/monitoramento-analise";
+import type { AvaliacaoInversor, Ocorrencia, StatusInversor } from "@/lib/monitoramento-analise";
+import { agruparPor, avaliarInversoresDoDia } from "@/lib/monitoramento-avaliacao";
 
 /** Dias da média diária de geração. */
 export const DIAS_MEDIA_DIARIA = 30;
@@ -71,33 +65,6 @@ export type PainelInversores = {
   ultimaColetaEm: string | null;
 };
 
-const SELECT_LEITURA =
-  "inversorMonitoradoId, slot, coletadoEm, dadoNovo, horaDispositivo, tensaoFaseA, tensaoFaseB, tensaoFaseC, potenciaAtivaKw, energiaDiaKwh, statusFalha, statusOperacao";
-
-type LinhaLeitura = LeituraParaAnalise & { inversorMonitoradoId: string; coletadoEm: string };
-
-/**
- * O PostgREST do Supabase devolve no máximo 1000 linhas por pedido. Um dia de
- * 30 inversores já passa disso (~1.500 leituras), então pagina-se.
- */
-async function leiturasDoDia(ids: string[], dataRef: string): Promise<LinhaLeitura[]> {
-  const todas: LinhaLeitura[] = [];
-  const pagina = 1000;
-  for (let inicio = 0; inicio < 50_000; inicio += pagina) {
-    const { data, error } = await supabase
-      .from("LeituraInversor")
-      .select(SELECT_LEITURA)
-      .in("inversorMonitoradoId", ids)
-      .eq("dataRef", dataRef)
-      .order("id")
-      .range(inicio, inicio + pagina - 1);
-    if (error || !data?.length) break;
-    todas.push(...data);
-    if (data.length < pagina) break;
-  }
-  return todas;
-}
-
 export async function carregarPainelInversores(hoje = dataRefBrasil()): Promise<PainelInversores> {
   const { grupos } = await carregarPainel(hoje);
   const vazio: PainelInversores = { hoje, ufvs: [], slotAtual: null, ultimaColetaEm: null };
@@ -123,49 +90,18 @@ export async function carregarPainelInversores(hoje = dataRefBrasil()): Promise<
 
   const inversores = inversoresData ?? [];
   const idsInversores = inversores.map((i) => i.id);
-  const leiturasHoje = idsInversores.length ? await leiturasDoDia(idsInversores, hoje) : [];
-
-  const slotAtual = leiturasHoje.reduce<number | null>(
-    (maior, l) => (maior === null || l.slot > maior ? l.slot : maior),
-    null
+  const { avaliacoes, slotAtual, ultimaColetaEm } = await avaliarInversoresDoDia(
+    idsInversores,
+    hoje
   );
-  const ultimaColetaEm =
-    leiturasHoje.map((l) => l.coletadoEm).sort().at(-1) ?? null;
 
-  // Referência de potência só para os slots que a tela julga agora (os dois
-  // últimos): buscar 14 dias inteiros seria ~20 mil linhas sem necessidade.
-  // Em lotes de 30 inversores: 30 × 2 slots × 14 dias = 840 linhas, abaixo do
-  // teto de 1000 por pedido do PostgREST.
-  const slotsJulgados = slotAtual === null ? [] : [slotAtual - 1, slotAtual];
-  const historicoData: { inversorMonitoradoId: string; slot: number; potenciaAtivaKw: number | null }[] = [];
-  if (slotsJulgados.length) {
-    const lotes = [];
-    for (let i = 0; i < idsInversores.length; i += 30) lotes.push(idsInversores.slice(i, i + 30));
-    const respostas = await Promise.all(
-      lotes.map((lote) =>
-        supabase
-          .from("LeituraInversor")
-          .select("inversorMonitoradoId, slot, potenciaAtivaKw")
-          .in("inversorMonitoradoId", lote)
-          .in("slot", slotsJulgados)
-          .eq("dadoNovo", true)
-          .gte("dataRef", somarDias(hoje, -DIAS_REFERENCIA_POTENCIA))
-          .lt("dataRef", hoje)
-      )
-    );
-    for (const r of respostas) historicoData.push(...(r.data ?? []));
-  }
-
-  const porInversor = agruparPor(leiturasHoje, (l) => l.inversorMonitoradoId);
-  const historicoPorInversor = agruparPor(historicoData, (l) => l.inversorMonitoradoId);
   const inversoresPorPlanta = agruparPor(inversores, (i) => i.usinaMonitoradaId);
   const mediaPorPlanta = mediaDiariaPorPlanta(leiturasUsinaData ?? []);
 
   const ufvs = grupos.map((grupo) =>
     montarUfv(grupo, {
       inversoresPorPlanta,
-      porInversor,
-      historicoPorInversor,
+      avaliacoes,
       mediaPorPlanta,
       slotAtual,
     })
@@ -178,8 +114,7 @@ function montarUfv(
   grupo: UsinaAgrupada,
   ctx: {
     inversoresPorPlanta: Map<string, { id: string; psKey: string; nome: string | null; modelo: string | null }[]>;
-    porInversor: Map<string, LinhaLeitura[]>;
-    historicoPorInversor: Map<string, { slot: number; potenciaAtivaKw: number | null }[]>;
+    avaliacoes: Map<string, AvaliacaoInversor>;
     mediaPorPlanta: Map<string, { media: number; dias: number }>;
     slotAtual: number | null;
   }
@@ -195,11 +130,8 @@ function montarUfv(
     if (!doPlanta.length) plantasSemInversor++;
 
     for (const inv of doPlanta) {
-      const avaliacao = avaliarInversor({
-        leiturasHoje: ctx.porInversor.get(inv.id) ?? [],
-        slotAtual: ctx.slotAtual,
-        referencias: referenciasDePotencia(ctx.historicoPorInversor.get(inv.id) ?? []),
-      });
+      const avaliacao = ctx.avaliacoes.get(inv.id);
+      if (!avaliacao) continue;
       const v = avaliacao.ultimaValida;
       const offline = avaliacao.status === "offline";
       lista.push({
@@ -320,15 +252,4 @@ function mediaDiariaPorPlanta(
     });
   }
   return medias;
-}
-
-function agruparPor<T>(itens: T[], chave: (item: T) => string) {
-  const mapa = new Map<string, T[]>();
-  for (const item of itens) {
-    const k = chave(item);
-    const lista = mapa.get(k) ?? [];
-    lista.push(item);
-    mapa.set(k, lista);
-  }
-  return mapa;
 }

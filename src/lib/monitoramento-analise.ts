@@ -35,6 +35,12 @@ const SLOTS_SEM_DADO_PARA_OFFLINE = 2;
 const SLOT_SOL_INICIO = 32;
 const SLOT_SOL_FIM = 64;
 
+/** "HH:MM" do início do quarto de hora (slot 0 = 00:00). */
+export function horarioDoSlot(slot: number) {
+  const minutos = slot * 15;
+  return `${String(Math.floor(minutos / 60)).padStart(2, "0")}:${String(minutos % 60).padStart(2, "0")}`;
+}
+
 export type FaixaTensao = "adequada" | "precaria" | "critica";
 
 export function faixaTensao(volts: number | null): FaixaTensao | null {
@@ -61,6 +67,8 @@ export type StatusInversor = "normal" | "alerta" | "falha" | "offline";
 
 export type Ocorrencia = {
   /** critico e falha deixam o inversor em falha; alerta, em alerta. */
+  /** Identidade do problema entre coletas: mesma chave = mesmo alerta aberto. */
+  chave: string;
   gravidade: "critico" | "falha" | "alerta" | "offline";
   texto: string;
   /** Slot em que o problema foi visto pela primeira vez na sequência atual. */
@@ -120,7 +128,7 @@ export function avaliarInversor(dados: {
     return {
       status: "offline",
       ocorrencias: [
-        { gravidade: "offline", texto: "Sem leitura hoje", desdeSlot: null, desdeHoraDispositivo: null },
+        { chave: "offline", gravidade: "offline", texto: "Sem leitura hoje", desdeSlot: null, desdeHoraDispositivo: null },
       ],
       ultimaValida: null,
       ultimaHoraDispositivo: null,
@@ -132,6 +140,7 @@ export function avaliarInversor(dados: {
       status: "offline",
       ocorrencias: [
         {
+          chave: "offline",
           gravidade: "offline",
           texto: "Sem comunicação com o iSolarCloud",
           desdeSlot: ultimaValida?.slot ?? null,
@@ -152,12 +161,14 @@ export function avaliarInversor(dados: {
   // --- Status do próprio inversor ----------------------------------------
   if (atual.statusFalha === STATUS_FALHA) {
     ocorrencias.push({
+      chave: "falha_inversor",
       gravidade: "critico",
       texto: `Inversor em falha${atual.statusOperacao ? ` (código ${atual.statusOperacao})` : ""}`,
       desdeSlot: inicioDaSequencia(validas, (l) => l.statusFalha === STATUS_FALHA),
     });
   } else if (atual.statusFalha === STATUS_ALARME) {
     ocorrencias.push({
+      chave: "alarme_inversor",
       gravidade: "alerta",
       texto: "Inversor sinalizando alarme",
       desdeSlot: inicioDaSequencia(validas, (l) => l.statusFalha === STATUS_ALARME),
@@ -171,6 +182,7 @@ export function avaliarInversor(dados: {
 
     if (v === 0) {
       ocorrencias.push({
+        chave: `fase_sem_tensao_${fase}`,
         gravidade: "critico",
         texto: `Fase ${fase} sem tensão (0 V)`,
         desdeSlot: inicioDaSequencia(validas, (l) => l[campo] === 0),
@@ -185,6 +197,9 @@ export function avaliarInversor(dados: {
 
     const sentido = v > TENSAO_ADEQUADA_MAX ? "Sobretensão" : "Subtensão";
     ocorrencias.push({
+      // A chave muda com a faixa: passar de precária a crítica abre outro
+      // alerta, mais grave, e o da precária fecha sozinho.
+      chave: `tensao_${faixa}_${fase}`,
       gravidade: faixa === "critica" ? "falha" : "alerta",
       texto: `${sentido} na fase ${fase}: ${fmtV(v)} V (${faixa === "critica" ? "crítica" : "precária"})`,
       desdeSlot: inicioDaSequencia(validas, (l) => {
@@ -204,6 +219,7 @@ export function avaliarInversor(dados: {
     atual.slot <= SLOT_SOL_FIM
   ) {
     ocorrencias.push({
+      chave: "sem_geracao",
       gravidade: "falha",
       texto: "Sem geração em horário de sol",
       desdeSlot: inicioDaSequencia(validas, (l) => l.potenciaAtivaKw === 0),
@@ -221,6 +237,7 @@ export function avaliarInversor(dados: {
   if (refAtual && abaixo(parConsecutivo) && !ocorrencias.some((o) => o.texto.startsWith("Sem geração"))) {
     const pct = Math.round(((atual.potenciaAtivaKw ?? 0) / refAtual.mediana) * 100);
     ocorrencias.push({
+      chave: "potencia_baixa",
       gravidade: "alerta",
       texto: `Potência ${pct}% do normal para o horário (${fmtV(refAtual.mediana)} kW)`,
       desdeSlot: parConsecutivo!.slot,
