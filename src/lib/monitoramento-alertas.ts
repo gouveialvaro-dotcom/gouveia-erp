@@ -11,6 +11,9 @@
 //
 // Um aviso na abertura e um na normalização. Não há reaviso: o grupo de
 // plantão não pode virar ruído, senão ninguém mais lê.
+//
+// Das 17:00 em diante nada abre nem fecha (os inversores se desligam com o
+// fim do sol); os alertas abertos só são renovados e esperam a manhã seguinte.
 
 import { supabase } from "@/lib/supabase";
 import { avaliarInversoresDoDia } from "@/lib/monitoramento-avaliacao";
@@ -28,6 +31,15 @@ const MINUTOS_PARA_ENCERRAR = 29;
  * ainda pode estar acordando, e "sem comunicação" seria o sol que não nasceu.
  */
 const SLOT_MINIMO_ALERTA_OFFLINE = 28;
+
+/**
+ * A partir das 17:00 (slot 68) nenhum alerta abre nem fecha (decisão de
+ * 11/12/2026): boa parte dos inversores se desliga sozinha nesse horário e só
+ * volta com o sol do dia seguinte, então "offline", "sem tensão" ou "falha"
+ * seriam o fim do dia, não um problema. O que estava aberto fica congelado e é
+ * julgado de novo na manhã seguinte.
+ */
+const SLOT_LIMITE_ALERTAS = 68;
 
 export type ResultadoAlertas = {
   abertos: number;
@@ -120,6 +132,11 @@ export async function processarAlertasInversores(
     (abertosData ?? []).map((a) => [`${a.inversorMonitoradoId}|${a.chave}`, a])
   );
   const agoraIso = agora.toISOString();
+  const slot = slotAtual ?? 0;
+  /** 17:00 em diante: não abre nem fecha nada (inversores desligando). */
+  const foraDoHorario = slot >= SLOT_LIMITE_ALERTAS;
+  /** Antes das 07:00 o offline não é julgado, então também não se dá por resolvido. */
+  const offlineNaoJulgado = slot < SLOT_MINIMO_ALERTA_OFFLINE;
   const vistos = new Set<string>();
   const novos: { inversorMonitoradoId: string; ocorrencia: Ocorrencia }[] = [];
   /** Inversores offline: os demais alertas deles ficam como estão — sem dado, não se sabe. */
@@ -131,7 +148,7 @@ export async function processarAlertasInversores(
     if (avaliacao.status === "offline") offline.add(id);
 
     for (const o of avaliacao.ocorrencias) {
-      if (o.chave === "offline" && (slotAtual ?? 0) < SLOT_MINIMO_ALERTA_OFFLINE) continue;
+      if (o.chave === "offline" && offlineNaoJulgado) continue;
       const chave = `${id}|${o.chave}`;
       vistos.add(chave);
       if (!abertos.has(chave)) novos.push({ inversorMonitoradoId: id, ocorrencia: o });
@@ -146,11 +163,17 @@ export async function processarAlertasInversores(
     await supabase.from("AlertaInversor").update({ vistoEm: agoraIso }).in("id", continuam);
   }
 
+  // Depois das 17:00 nada abre nem fecha: nem alerta, nem "normalizado".
+  if (foraDoHorario) return resultado;
+
   // Sumiu há 30 minutos: fecha. Offline fecha quando volta o dado; os outros
-  // de um inversor offline ficam abertos até ele voltar a falar.
+  // de um inversor offline ficam abertos até ele voltar a falar. Antes das
+  // 07:00 o offline aberto na véspera fica como está: ele não é julgado nesse
+  // horário, e fechá-lo mandaria um "normalizado" falso de madrugada.
   const limite = agora.getTime() - MINUTOS_PARA_ENCERRAR * 60_000;
   const resolvidos = (abertosData ?? [])
     .filter((a) => !vistos.has(`${a.inversorMonitoradoId}|${a.chave}`))
+    .filter((a) => !(a.chave === "offline" && offlineNaoJulgado))
     .filter((a) => a.chave === "offline" || !offline.has(a.inversorMonitoradoId))
     .filter((a) => Date.parse(a.vistoEm) <= limite);
   if (resolvidos.length) {
