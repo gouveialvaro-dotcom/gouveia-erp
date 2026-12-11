@@ -3,7 +3,9 @@
 //
 // Regras decididas com o usuário em 10/12/2026:
 //   - Tensão CA fase-neutro (sistema 380/220 V) pelas faixas do PRODIST:
-//     adequada 202–231 V, precária 191–202 / 231–233 V, crítica fora disso.
+//     adequada 202–231 V, precária 191–202 / 231–240 V, crítica fora disso.
+//     Sobretensão: o limite foi levado a 240 V em 11/12/2026; de 231 a 240 V
+//     a fase só fica amarela no painel, sem virar ocorrência (alerta).
 //     Vira ocorrência depois de 2 leituras seguidas fora (30 min); fase em 0 V
 //     é ocorrência na hora.
 //   - Potência contra o histórico do PRÓPRIO inversor: abaixo de 70% da mediana
@@ -12,7 +14,7 @@
 export const TENSAO_ADEQUADA_MIN = 202;
 export const TENSAO_ADEQUADA_MAX = 231;
 export const TENSAO_PRECARIA_MIN = 191;
-export const TENSAO_PRECARIA_MAX = 233;
+export const TENSAO_PRECARIA_MAX = 240;
 
 export const FATOR_POTENCIA_ABAIXO_DO_NORMAL = 0.7;
 export const DIAS_REFERENCIA_POTENCIA = 14;
@@ -192,6 +194,8 @@ export function avaliarInversor(dados: {
 
     const faixa = faixaTensao(v);
     if (faixa === "adequada" || !parConsecutivo) continue;
+    // Sobretensão precária (231–240 V) só pinta a célula: alerta é acima de 240 V.
+    if (faixa === "precaria" && v > TENSAO_ADEQUADA_MAX) continue;
     const faixaAnterior = faixaTensao(parConsecutivo[campo]);
     if (faixaAnterior === "adequada" || faixaAnterior === null) continue;
 
