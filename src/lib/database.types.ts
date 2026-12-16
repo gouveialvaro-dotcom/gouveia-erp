@@ -14,6 +14,49 @@ export type Database = {
   }
   public: {
     Tables: {
+      ConfiguracaoMonitoramento: {
+        Row: {
+          atencaoNoDia: number
+          atencaoSeguidas: number
+          atencaoWhatsapp: boolean
+          atualizadoEm: string
+          coletasParaNormalizar: number
+          diasQuartil: number
+          fatorIqr: number
+          id: boolean
+          minDiasQuartil: number
+          slotFimQuartil: number
+          slotInicioQuartil: number
+        }
+        Insert: {
+          atencaoNoDia?: number
+          atencaoSeguidas?: number
+          atencaoWhatsapp?: boolean
+          atualizadoEm?: string
+          coletasParaNormalizar?: number
+          diasQuartil?: number
+          fatorIqr?: number
+          id?: boolean
+          minDiasQuartil?: number
+          slotFimQuartil?: number
+          slotInicioQuartil?: number
+        }
+        Update: {
+          atencaoNoDia?: number
+          atencaoSeguidas?: number
+          atencaoWhatsapp?: boolean
+          atualizadoEm?: string
+          coletasParaNormalizar?: number
+          diasQuartil?: number
+          fatorIqr?: number
+          id?: boolean
+          minDiasQuartil?: number
+          slotFimQuartil?: number
+          slotInicioQuartil?: number
+        }
+        Relationships: [
+        ]
+      }
       EquipamentoCategoriaChecklist: {
         Row: {
           categoriaId: string
@@ -717,6 +760,8 @@ export type Database = {
           mensagem: string
           notificadoEm: string | null
           resolvidoEm: string | null
+          seguidas: number
+          vezes: number
           vistoEm: string
         }
         Insert: {
@@ -728,6 +773,8 @@ export type Database = {
           mensagem: string
           notificadoEm?: string | null
           resolvidoEm?: string | null
+          seguidas?: number
+          vezes?: number
           vistoEm?: string
         }
         Update: {
@@ -739,6 +786,8 @@ export type Database = {
           mensagem?: string
           notificadoEm?: string | null
           resolvidoEm?: string | null
+          seguidas?: number
+          vezes?: number
           vistoEm?: string
         }
         Relationships: [
@@ -2176,6 +2225,7 @@ export type Database = {
         Row: {
           ativo: boolean
           criadoEm: string
+          entradasIgnoradas: string[]
           id: string
           modelo: string | null
           nome: string | null
@@ -2187,6 +2237,7 @@ export type Database = {
         Insert: {
           ativo?: boolean
           criadoEm?: string
+          entradasIgnoradas?: string[]
           id?: string
           modelo?: string | null
           nome?: string | null
@@ -2198,6 +2249,7 @@ export type Database = {
         Update: {
           ativo?: boolean
           criadoEm?: string
+          entradasIgnoradas?: string[]
           id?: string
           modelo?: string | null
           nome?: string | null
@@ -2340,6 +2392,9 @@ export type Database = {
       LeituraInversor: {
         Row: {
           coletadoEm: string
+          correnteFaseA: number | null
+          correnteFaseB: number | null
+          correnteFaseC: number | null
           dadoNovo: boolean
           dataRef: string
           energiaDiaKwh: number | null
@@ -2352,6 +2407,7 @@ export type Database = {
           mpptCorrente: (number | null)[] | null
           mpptTensao: (number | null)[] | null
           potenciaAtivaKw: number | null
+          potenciaReativaKvar: number | null
           slot: number
           statusFalha: number | null
           statusOperacao: number | null
@@ -2364,6 +2420,9 @@ export type Database = {
         }
         Insert: {
           coletadoEm?: string
+          correnteFaseA?: number | null
+          correnteFaseB?: number | null
+          correnteFaseC?: number | null
           dadoNovo: boolean
           dataRef: string
           energiaDiaKwh?: number | null
@@ -2376,6 +2435,7 @@ export type Database = {
           mpptCorrente?: (number | null)[] | null
           mpptTensao?: (number | null)[] | null
           potenciaAtivaKw?: number | null
+          potenciaReativaKvar?: number | null
           slot: number
           statusFalha?: number | null
           statusOperacao?: number | null
@@ -2388,6 +2448,9 @@ export type Database = {
         }
         Update: {
           coletadoEm?: string
+          correnteFaseA?: number | null
+          correnteFaseB?: number | null
+          correnteFaseC?: number | null
           dadoNovo?: boolean
           dataRef?: string
           energiaDiaKwh?: number | null
@@ -2400,6 +2463,7 @@ export type Database = {
           mpptCorrente?: (number | null)[] | null
           mpptTensao?: (number | null)[] | null
           potenciaAtivaKw?: number | null
+          potenciaReativaKvar?: number | null
           slot?: number
           statusFalha?: number | null
           statusOperacao?: number | null
@@ -2669,7 +2733,8 @@ export type Database = {
       }
       NotificacaoMonitoramento: {
         Row: {
-          alertaUsinaId: string
+          alertaInversorId: string | null
+          alertaUsinaId: string | null
           criadaEm: string
           id: string
           lidaEm: string | null
@@ -2678,7 +2743,8 @@ export type Database = {
           usuarioId: string
         }
         Insert: {
-          alertaUsinaId: string
+          alertaInversorId?: string | null
+          alertaUsinaId?: string | null
           criadaEm?: string
           id?: string
           lidaEm?: string | null
@@ -2687,7 +2753,8 @@ export type Database = {
           usuarioId: string
         }
         Update: {
-          alertaUsinaId?: string
+          alertaInversorId?: string | null
+          alertaUsinaId?: string | null
           criadaEm?: string
           id?: string
           lidaEm?: string | null
@@ -2696,6 +2763,13 @@ export type Database = {
           usuarioId?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "NotificacaoMonitoramento_alertaInversorId_fkey"
+            columns: ["alertaInversorId"]
+            isOneToOne: false
+            referencedRelation: "AlertaInversor"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "NotificacaoMonitoramento_alertaUsinaId_fkey"
             columns: ["alertaUsinaId"]

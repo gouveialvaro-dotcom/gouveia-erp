@@ -4,8 +4,8 @@
 // potência ativa, energia do dia/mês, tensão e corrente de MPPT e de string,
 // isolamento e códigos de status (ver LeituraInversor, scripts/sql/023).
 //
-// Esta coleta só GRAVA. Comparar com o histórico e abrir alerta é a fase
-// seguinte, que depende justamente do histórico que esta aqui acumula.
+// Depois de gravar, processa os alertas (monitoramento-alertas.ts): regras
+// fixas, quartil histórico e entrada MPPT/string em 0 A.
 //
 // Convive com a coleta das janelas e a horária, que seguem lendo a PLANTA.
 
@@ -362,7 +362,11 @@ const GRANDEZAS_VAZIAS = {
   tensaoFaseA: null,
   tensaoFaseB: null,
   tensaoFaseC: null,
+  correnteFaseA: null,
+  correnteFaseB: null,
+  correnteFaseC: null,
   potenciaAtivaKw: null,
+  potenciaReativaKvar: null,
   energiaDiaKwh: null,
   energiaMesKwh: null,
   energiaTotalKwh: null,
@@ -388,9 +392,13 @@ function grandezas(leitura: LeituraTempoReal) {
     tensaoFaseA: p(PONTO.tensaoFaseA),
     tensaoFaseB: p(PONTO.tensaoFaseB),
     tensaoFaseC: p(PONTO.tensaoFaseC),
+    correnteFaseA: p(PONTO.correnteFaseA),
+    correnteFaseB: p(PONTO.correnteFaseB),
+    correnteFaseC: p(PONTO.correnteFaseC),
     // Catálogo: potência em W e energia em Wh. Gravado em kW e kWh, como o
     // resto do módulo.
     potenciaAtivaKw: milesimo(PONTO.potenciaAtivaW),
+    potenciaReativaKvar: milesimo(PONTO.potenciaReativaVar),
     energiaDiaKwh: milesimo(PONTO.energiaDiaWh),
     energiaMesKwh: milesimo(PONTO.energiaMesWh),
     energiaTotalKwh: milesimo(PONTO.energiaTotalWh),

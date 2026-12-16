@@ -28,6 +28,20 @@ export async function alternarUsuario(formData: FormData) {
   revalidatePath(ROTA);
 }
 
+/** Avisos no sino do sistema (Atenção, falha e crítico das usinas). */
+export async function alternarSino(formData: FormData) {
+  await exigirPermissao("administracao", "escrita");
+  const { usuarioId, receber } = esquemaUsuario.parse({
+    usuarioId: formData.get("usuarioId"),
+    receber: formData.get("receber"),
+  });
+  await supabase
+    .from("Usuario")
+    .update({ notificaMonitoramento: receber === "sim" })
+    .eq("id", usuarioId);
+  revalidatePath(ROTA);
+}
+
 export async function salvarTelefone(formData: FormData) {
   await exigirPermissao("administracao", "escrita");
   const usuarioId = z.string().min(1).parse(formData.get("usuarioId"));

@@ -655,6 +655,76 @@ e foto de quem assinou).
   `AUTH_TRUST_HOST=true` (a Vercel já define). Dados fictícios em
   `.dev/seed-seguranca.sql` (só banco de desenvolvimento).
 
+### Monitoramento de usinas (iSolarCloud / Sungrow)
+
+Acompanha as usinas fotovoltaicas de clientes de energia solar com **plano de
+manutenção ativo**. Usina com plano vencido vai sozinha para **Inativas** e sai
+das coletas; a volta é sempre manual (admin, depois de conferir a renovação).
+Aviso de plano a vencer 30 dias antes. Migrações `013`, `020`, `023`, `024` e
+`027`.
+
+- **Cadastro** (`/monitoramento/cadastro`, admin) — vincula cada planta do
+  iSolarCloud (`UsinaMonitorada`, ps_id) a cliente e unidade geradora. Uma UC
+  pode ter várias plantas/inversores; o painel agrupa por UC. Em "Entradas"
+  (`/monitoramento/cadastro/[id]`) o admin marca MPPT/string **em desuso**
+  (`InversorMonitorado.entradasIgnoradas`, ex. `mppt:4`): não alerta 0 A nem
+  quartil.
+- **Coletas** (`/api/monitoramento/coletar`, Vercel Cron, exige plano Pro;
+  segredo `CRON_SECRET`) — `vercel.json` em UTC:
+  - por planta, 08h/12h/18h + retentativa (`monitoramento-coleta.ts`, tabela
+    `LeituraUsina`): falha, sem geração no dia, plano a vencer;
+  - horária 06h–18h (`monitoramento-horaria.ts`): sem comunicação;
+  - **por inversor, de 15 em 15 min** 06h–18h45 (`monitoramento-inversor.ts`,
+    tabela `LeituraInversor`, uma linha por inversor/dia/slot; slot 32 =
+    08:00): tensão e corrente CA por fase, potência ativa e reativa, energia do
+    dia, tensão/corrente por MPPT e string, isolamento, temperatura, status.
+    Dado velho (o iSolarCloud repete o último valor) grava `dadoNovo=false` e
+    grandezas nulas.
+- **Regras por inversor** (`monitoramento-analise.ts`, puro; a tela e os
+  alertas usam a mesma função):
+  - Tensão CA pelo **PRODIST**, sem estatística: 202–231 V adequada, 191–202 e
+    231–240 V precária (amarelo; subtensão precária por 2 leituras vira
+    Atenção), fora disso crítica (2 leituras) ou 0 V (na hora) — **crítico**.
+  - Falha do inversor (crítico), alarme (Atenção), offline (2 coletas sem dado
+    novo; alerta só a partir das 07h), sem geração 08h–16h (falha).
+  - **Entrada MPPT/string ativa em 0 A** 08h–16h, 2 leituras seguidas, com
+    outra entrada do inversor acima de 0,5 A — **crítico**. "Ativa" = já passou
+    de 0,5 A naquele horário na base ou hoje.
+  - **Quartil histórico (IQR)** (`monitoramento-quartis.ts`): mesmo inversor,
+    mesma entrada/fase e mesmo slot nos últimos N dias (padrão 40). LI =
+    máx(0; Q1 − 1,5·IQR), LS = Q3 + 1,5·IQR. Base filtrada: potência > 0,
+    corrente > 0,5 A, tensão CC só com corrente na entrada > 0,5 A, energia
+    acumulada > 0. Alerta abaixo do LI (tensão CC: fora de LI–LS). Carência:
+    10 dias válidos no horário. Checado só 08:00–16:30. Vira **Atenção**.
+    Com a potência abaixo do LI sai uma Atenção só ("mais N medidas abaixo
+    junto"); com entrada em 0 A aberta, as quedas consequentes não alertam.
+    As regras antigas de 50% (planta) e 70% (inversor) foram removidas.
+- **Alertas** (`monitoramento-alertas.ts`, tabela `AlertaInversor`) — abre na
+  ocorrência nova, conta `seguidas`/`vezes`, fecha depois de N coletas sem ela
+  (padrão 2 = 30 min). Das 17h em diante nada abre nem fecha. Sino
+  (`NotificacaoMonitoramento`, quem tem `Usuario.notificaMonitoramento`) para
+  todo alerta novo menos offline. WhatsApp (usuários com
+  `recebeAlertaCritico` e grupos em `GrupoAlertaWhatsapp`): crítico na
+  abertura; Atenção de quartil só se persistir por N coletas seguidas (ou M no
+  dia); normalizado para todo alerta cuja abertura foi avisada. Respeita o teto
+  diário de Parâmetros (compartilhado com a Programação).
+- **Configurações** (`/monitoramento/configuracoes`, admin, tabela
+  `ConfiguracaoMonitoramento` de uma linha): dias da base, carência, fator do
+  IQR, faixa de horário do quartil, WhatsApp da Atenção (liga/desliga,
+  seguidas, vezes no dia) e coletas para normalizar.
+- **Painel** (`/monitoramento`) — um cartão por UC, inversores em linhas, cor
+  por status (Normal, Atenção, Falha, Offline), problemas no topo; sem
+  somatório global de potência/kWp. Tudo é saída do inversor (média diária
+  inclusive, pela `LeituraInversor`). A seta abre corrente por fase, MPPT/
+  strings e o "% do normal do horário"; "Mais informações" traz reativa,
+  isolamento e temperatura. Clicar num valor pergunta **gráfico temporal**
+  (hoje a 40 dias) ou **boxplot por horário**
+  (`/api/monitoramento/inversores/[id]/grafico`).
+- **Pontos do iSolarCloud** (`isolarcloud.ts`, `PONTO`): corrente por fase
+  21–23 e reativa 25 seguem a numeração padrão Sungrow — conferir na conta
+  real. Resistência de aterramento não é lida. Dados fictícios para testar em
+  `.dev/seed-monitoramento.sql` (só banco de desenvolvimento).
+
 ---
 
 ## 7. Convenções de código

@@ -320,3 +320,32 @@ export async function excluirUsina(
   revalidatePath("/monitoramento");
   return {};
 }
+
+// --- Entradas MPPT/string em desuso ---------------------------------------------
+
+const esquemaEntrada = z.string().regex(/^(mppt|string):\d{1,2}$/);
+
+/**
+ * Marca as entradas do inversor que não devem alertar (vazias de propósito ou
+ * em paralelo no campo). Grava a lista inteira: o que não veio marcado volta a
+ * ser monitorado.
+ */
+export async function salvarEntradasIgnoradas(formData: FormData) {
+  await exigirPermissao("administracao", "escrita");
+  const inversorId = z.string().min(1).parse(formData.get("inversorId"));
+  const entradas = formData
+    .getAll("ignoradas")
+    .map((v) => esquemaEntrada.safeParse(v))
+    .filter((r) => r.success)
+    .map((r) => r.data);
+
+  const { data: inversor } = await supabase
+    .from("InversorMonitorado")
+    .update({ entradasIgnoradas: [...new Set(entradas)].sort() })
+    .eq("id", inversorId)
+    .select("usinaMonitoradaId")
+    .maybeSingle();
+
+  if (inversor) revalidatePath(`${ROTA}/${inversor.usinaMonitoradaId}`);
+  revalidatePath("/monitoramento");
+}

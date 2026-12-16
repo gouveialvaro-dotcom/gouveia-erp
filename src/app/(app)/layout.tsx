@@ -38,6 +38,7 @@ export default async function AppLayout({
           mostrarNotificacoes={podeLer(perfil, "posVenda") && !ocultos.includes("posVenda")}
           mostrarSuprimentos={!ocultos.includes("suprimentos")}
           mostrarSeguranca={!ocultos.includes("seguranca")}
+          mostrarMonitoramento={podeLer(perfil, "monitoramento") && !ocultos.includes("monitoramento")}
         />
         {/* min-w-0 pelo mesmo motivo do SidebarInset, e padding menor no
             estreito: com p-6 fixo, metade da largura do celular ia em margem. */}

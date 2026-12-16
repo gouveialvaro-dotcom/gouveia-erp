@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import {
   adicionarGrupo,
   alternarGrupo,
+  alternarSino,
   alternarUsuario,
   enviarTeste,
   removerGrupo,
@@ -33,7 +34,7 @@ export default async function PaginaAlertasWhatsapp({
     await Promise.all([
       supabase
         .from("Usuario")
-        .select("id, nome, email, telefone, recebeAlertaCritico")
+        .select("id, nome, email, telefone, recebeAlertaCritico, notificaMonitoramento")
         .eq("ativo", true)
         .order("nome"),
       supabase.from("GrupoAlertaWhatsapp").select("id, jid, nome, ativo").order("nome"),
@@ -68,10 +69,12 @@ export default async function PaginaAlertasWhatsapp({
       <section className="rounded-xl border bg-card p-5 text-sm">
         <h2 className="text-base font-semibold">Alertas críticos no WhatsApp</h2>
         <p className="mt-1 text-muted-foreground">
-          Vão para o WhatsApp só os alertas <strong>críticos</strong>: inversor em falha e fase sem
-          tensão (0 V). Os demais (tensão fora da faixa, potência baixa, offline) ficam no painel.
-          Cada alerta é avisado uma vez, quando abre, e de novo quando normaliza (✅), pelo
-          número corporativo do pós-venda. Tensão na faixa crítica fica só no painel.
+          Vão para o WhatsApp os alertas <strong>críticos</strong>: inversor em falha, fase CA sem
+          tensão (0 V) ou na faixa crítica do PRODIST, e entrada MPPT/string ativa em 0 A com sol. A{" "}
+          <strong>Atenção</strong> (desvio do quartil histórico) vai só quando persiste, conforme as
+          Configurações do módulo. Os demais (tensão precária, offline) ficam no painel. Cada alerta é
+          avisado uma vez, quando abre, e de novo quando normaliza (✅), pelo número corporativo do
+          pós-venda, para os usuários e grupos marcados abaixo.
         </p>
         <p className="mt-2">
           Hoje recebem: <strong>{marcados}</strong> usuário(s) e <strong>{gruposAtivos}</strong>{" "}
@@ -94,8 +97,8 @@ export default async function PaginaAlertasWhatsapp({
       <section className="rounded-xl border bg-card p-5">
         <h2 className="text-base font-semibold">Usuários</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Marque quem recebe no próprio celular. Sem telefone não há como enviar — informe aqui
-          mesmo.
+          WhatsApp: quem recebe no próprio celular (sem telefone não há como enviar — informe aqui
+          mesmo). Sino: quem vê os alertas novos das usinas, inclusive a Atenção, no sino do sistema.
         </p>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
@@ -103,7 +106,8 @@ export default async function PaginaAlertasWhatsapp({
               <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <th className="py-2 pr-3">Usuário</th>
                 <th className="py-2 pr-3">Telefone (WhatsApp)</th>
-                <th className="py-2 text-right">Recebe alertas críticos</th>
+                <th className="py-2 pr-3 text-right">WhatsApp</th>
+                <th className="py-2 text-right" title="Atenção, falha e crítico no sino do sistema">Sino</th>
               </tr>
             </thead>
             <tbody>
@@ -124,7 +128,7 @@ export default async function PaginaAlertasWhatsapp({
                       </Button>
                     </form>
                   </td>
-                  <td className="py-2 text-right">
+                  <td className="py-2 pr-3 text-right">
                     <form action={alternarUsuario}>
                       <input type="hidden" name="usuarioId" value={u.id} />
                       <input type="hidden" name="receber" value={u.recebeAlertaCritico ? "nao" : "sim"} />
@@ -142,6 +146,15 @@ export default async function PaginaAlertasWhatsapp({
                           Receber
                         </Button>
                       )}
+                    </form>
+                  </td>
+                  <td className="py-2 pl-3 text-right">
+                    <form action={alternarSino}>
+                      <input type="hidden" name="usuarioId" value={u.id} />
+                      <input type="hidden" name="receber" value={u.notificaMonitoramento ? "nao" : "sim"} />
+                      <Button type="submit" size="sm" variant={u.notificaMonitoramento ? "outline" : "default"}>
+                        {u.notificaMonitoramento ? "Tirar" : "Receber"}
+                      </Button>
                     </form>
                   </td>
                 </tr>

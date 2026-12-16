@@ -561,7 +561,14 @@ export const PONTO = {
   tensaoFaseA: 18,
   tensaoFaseB: 19,
   tensaoFaseC: 20,
+  // Corrente por fase (A) e potência reativa (var): incluídos em 16/12/2026.
+  // Numeração da tabela padrão de pontos de inversor da Sungrow; modelo que
+  // não tem o ponto simplesmente não o devolve, e a coluna fica nula.
+  correnteFaseA: 21,
+  correnteFaseB: 22,
+  correnteFaseC: 23,
   potenciaAtivaW: 24,
+  potenciaReativaVar: 25,
   statusOperacao: 29,
   energiaMesWh: 87,
   isolamentoKohm: 94,

@@ -26,13 +26,10 @@ import {
   mensagemDoAlerta,
   motivoInelegibilidade,
   planoAVencer,
-  potenciaBaixa,
   referenciaAlerta,
-  referenciaDeNormalidade,
   referenciaNotificacao,
   semGeracao,
   type JanelaColetaUsina,
-  type LeituraDeReferencia,
   type TipoAlertaUsina,
 } from "@/lib/monitoramento";
 
@@ -232,7 +229,7 @@ async function processarAlertas({
   const ids = elegiveis.map((u) => u.id);
   const desde = `${hoje.slice(0, 7)}-01`;
 
-  const [{ data: falhasData }, { data: alertasData }, { data: leiturasData }] =
+  const [{ data: falhasData }, { data: alertasData }] =
     await Promise.all([
       supabase
         .from("FalhaUsina")
@@ -244,16 +241,10 @@ async function processarAlertas({
         .select("id, usinaMonitoradaId, tipo, referencia, situacao, ultimaNotificacaoEm")
         .in("usinaMonitoradaId", ids)
         .eq("situacao", "aberto"),
-      supabase
-        .from("LeituraUsina")
-        .select("usinaMonitoradaId, dataRef, janela, comunicando, potenciaInstantaneaKw")
-        .in("usinaMonitoradaId", ids)
-        .gte("dataRef", somarDia(hoje, -20)),
     ]);
 
   const falhasAbertas = falhasData ?? [];
   const alertasAbertos = alertasData ?? [];
-  const leituras = leiturasData ?? [];
   const desejados: {
     usinaMonitoradaId: string;
     tipo: TipoAlertaUsina;
@@ -374,34 +365,9 @@ async function processarAlertas({
       });
     }
 
-    if (janela === "meio_dia") {
-      const meioDia = leituras
-        .filter((l) => l.usinaMonitoradaId === usina.id && l.janela === "meio_dia")
-        .sort((a, b) => b.dataRef.localeCompare(a.dataRef))
-        .map((l): LeituraDeReferencia => ({
-          dataRef: l.dataRef,
-          comunicando: l.comunicando,
-          valor: l.potenciaInstantaneaKw,
-          diaComAlerta: false,
-        }));
-      const referencia = referenciaDeNormalidade(meioDia);
-      if (potenciaBaixa(planta.potenciaAtualKw, referencia)) {
-        desejados.push({
-          usinaMonitoradaId: usina.id,
-          tipo: "potencia_baixa",
-          referencia: referenciaAlerta("potencia_baixa", { dataRef: hoje }),
-          mensagem: mensagemDoAlerta({
-            tipo: "potencia_baixa",
-            usina: nome,
-            cliente: cliente?.razaoSocial ?? "—",
-            valorObservado: planta.potenciaAtualKw,
-            valorReferencia: referencia?.mediana ?? null,
-          }),
-          valorObservado: planta.potenciaAtualKw,
-          valorReferencia: referencia?.mediana ?? null,
-        });
-      }
-    }
+    // "Potência abaixo do padrão" (50% da mediana de 7 dias ao meio-dia) saiu em
+    // 16/12/2026: o quartil histórico por inversor (monitoramento-quartis.ts)
+    // substitui, e as duas regras juntas duplicariam o alerta.
 
     if (
       cliente &&
@@ -502,11 +468,6 @@ export async function criarNotificacoesMonitoramento(
       .update({ ultimaNotificacaoEm: new Date().toISOString() })
       .eq("id", alerta.id);
   }
-}
-
-function somarDia(dataIso: string, dias: number) {
-  const [ano, mes, dia] = dataIso.split("-").map(Number);
-  return new Date(Date.UTC(ano, mes - 1, dia + dias)).toISOString().slice(0, 10);
 }
 
 /**

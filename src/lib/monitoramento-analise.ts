@@ -1,27 +1,41 @@
 // Julgamento das leituras de 15 minutos de cada inversor. PURO: sem banco, sem
-// rede — roda no servidor da página e servirá também à rotina de alertas.
+// rede — roda no servidor da página e na rotina de alertas, com o mesmo
+// resultado nas duas.
 //
-// Regras decididas com o usuário em 10/12/2026:
+// Regras fixas (decididas com o usuário em 10/12/2026 e mantidas em 16/12):
 //   - Tensão CA fase-neutro (sistema 380/220 V) pelas faixas do PRODIST:
 //     adequada 202–231 V, precária 191–202 / 231–240 V, crítica fora disso.
-//     Sobretensão: o limite foi levado a 240 V em 11/12/2026; de 231 a 240 V
-//     a fase só fica amarela no painel, sem virar ocorrência (alerta).
+//     De 231 a 240 V a fase só fica amarela no painel, sem virar ocorrência.
 //     Vira ocorrência depois de 2 leituras seguidas fora (30 min); fase em 0 V
-//     é ocorrência na hora.
-//   - Potência contra o histórico do PRÓPRIO inversor: abaixo de 70% da mediana
-//     do mesmo quarto de hora nos últimos 14 dias, por 2 leituras seguidas.
+//     é ocorrência na hora. Tensão CA NÃO usa quartil.
+//   - Falha/alarme do próprio inversor, offline (2 coletas sem dado novo) e
+//     geração zero com sol (08h–16h).
+//
+// Regras novas (16/12/2026):
+//   - Quartil histórico (ver monitoramento-quartis.ts) para potência, energia
+//     do dia, corrente (fases, MPPT, strings) e tensão CC dos MPPTs: desvio
+//     vira "Atenção". Substitui o corte de 70% da mediana de 14 dias.
+//   - Entrada MPPT/string ATIVA em 0 A com sol (08h–16h), por 2 leituras
+//     seguidas, enquanto outra entrada do mesmo inversor gera: crítico
+//     (circuito aberto, fusível, disjuntor). Entrada marcada como em desuso no
+//     cadastro não alerta.
+
+import {
+  CORRENTE_MINIMA_A,
+  definicaoGrandeza,
+  desvioDoQuartil,
+  entradaDaGrandeza,
+  type ConfiguracaoQuartil,
+  type Desvio,
+  type IdGrandeza,
+  type LeituraGrandezas,
+  type Quartis,
+} from "@/lib/monitoramento-quartis";
 
 export const TENSAO_ADEQUADA_MIN = 202;
 export const TENSAO_ADEQUADA_MAX = 231;
 export const TENSAO_PRECARIA_MIN = 191;
 export const TENSAO_PRECARIA_MAX = 240;
-
-export const FATOR_POTENCIA_ABAIXO_DO_NORMAL = 0.7;
-export const DIAS_REFERENCIA_POTENCIA = 14;
-/** Menos amostras que isso no mesmo horário: ainda não há "normal" para comparar. */
-export const MIN_AMOSTRAS_REFERENCIA_POTENCIA = 5;
-/** Mediana abaixo disso (início/fim do dia): 70% de quase nada não diz nada. */
-const POTENCIA_MINIMA_PARA_COMPARAR_KW = 1;
 
 /** dev_fault_status do iSolarCloud: 4 é o normal visto em toda a frota. */
 const STATUS_FALHA = 1;
@@ -52,25 +66,21 @@ export function faixaTensao(volts: number | null): FaixaTensao | null {
   return "critica";
 }
 
-export type LeituraParaAnalise = {
+export type LeituraParaAnalise = LeituraGrandezas & {
   slot: number;
   dadoNovo: boolean;
   horaDispositivo: string | null;
-  tensaoFaseA: number | null;
-  tensaoFaseB: number | null;
-  tensaoFaseC: number | null;
-  potenciaAtivaKw: number | null;
-  energiaDiaKwh: number | null;
   statusFalha: number | null;
   statusOperacao: number | null;
 };
 
-export type StatusInversor = "normal" | "alerta" | "falha" | "offline";
+/** "atencao" é o amarelo: alarme do inversor, tensão precária, desvio de quartil. */
+export type StatusInversor = "normal" | "atencao" | "falha" | "offline";
 
 export type Ocorrencia = {
-  /** critico e falha deixam o inversor em falha; alerta, em alerta. */
   /** Identidade do problema entre coletas: mesma chave = mesmo alerta aberto. */
   chave: string;
+  /** critico e falha deixam o inversor em falha; alerta, em atenção. */
   gravidade: "critico" | "falha" | "alerta" | "offline";
   texto: string;
   /** Slot em que o problema foi visto pela primeira vez na sequência atual. */
@@ -78,6 +88,9 @@ export type Ocorrencia = {
   /** Para o offline: o relógio do inversor no último dado que ele mandou. */
   desdeHoraDispositivo?: string | null;
 };
+
+/** Alerta aberto por desvio de quartil: tem regra própria de WhatsApp. */
+export const PREFIXO_QUARTIL = "quartil_";
 
 export type AvaliacaoInversor = {
   status: StatusInversor;
@@ -88,8 +101,6 @@ export type AvaliacaoInversor = {
   ultimaHoraDispositivo: string | null;
 };
 
-export type ReferenciaPotencia = { mediana: number; amostras: number };
-
 const FASES = [
   ["A", "tensaoFaseA"],
   ["B", "tensaoFaseB"],
@@ -97,23 +108,50 @@ const FASES = [
 ] as const;
 
 const fmtV = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const fmt = (v: number) =>
+  v.toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 1 });
+
+/** Rótulo curto da entrada: "mppt:3" → "MPPT 3". */
+export function rotuloEntrada(entrada: string) {
+  const [tipo, n] = entrada.split(":");
+  return `${tipo === "mppt" ? "MPPT" : "String"} ${n}`;
+}
+
+/** Entradas (MPPT e string) que a leitura informa, com a corrente de cada uma. */
+export function correntesPorEntrada(l: LeituraGrandezas) {
+  const lista: { entrada: string; corrente: number }[] = [];
+  (l.mpptCorrente ?? []).forEach((c, i) => {
+    if (c !== null) lista.push({ entrada: `mppt:${i + 1}`, corrente: c });
+  });
+  (l.stringCorrente ?? []).forEach((c, i) => {
+    if (c !== null) lista.push({ entrada: `string:${i + 1}`, corrente: c });
+  });
+  return lista;
+}
 
 /**
  * Avalia um inversor a partir das leituras de HOJE, em ordem de slot.
  *
  * `slotAtual` é o slot da coleta mais recente do sistema: um inversor cuja
  * última leitura é antiga em relação a ele também está sem mandar dado.
+ * `quartis` é a base histórica do slot da leitura atual (mesmo horário, dias
+ * anteriores); `entradasAtivas`, as entradas que já passaram de 0,5 A nesse
+ * horário ou hoje — só elas podem acusar 0 A.
  */
 export function avaliarInversor(dados: {
   leiturasHoje: LeituraParaAnalise[];
   slotAtual: number | null;
-  referencias: Map<number, ReferenciaPotencia>;
+  quartis?: Map<IdGrandeza, Quartis>;
+  configuracao?: ConfiguracaoQuartil;
+  entradasAtivas?: Set<string>;
+  entradasIgnoradas?: Set<string>;
 }): AvaliacaoInversor {
   const leituras = [...dados.leiturasHoje].sort((a, b) => a.slot - b.slot);
   const validas = leituras.filter((l) => l.dadoNovo);
   const ultimaValida = validas.at(-1) ?? null;
   const ultimaHoraDispositivo =
     leituras.map((l) => l.horaDispositivo).filter((h): h is string => !!h).sort().at(-1) ?? null;
+  const ignoradas = dados.entradasIgnoradas ?? new Set<string>();
 
   const ocorrencias: Ocorrencia[] = [];
 
@@ -159,6 +197,7 @@ export function avaliarInversor(dados: {
   const anterior = validas.at(-2) ?? null;
   // "2 leituras seguidas" = as duas últimas válidas, e em slots vizinhos.
   const parConsecutivo = anterior !== null && atual.slot - anterior.slot === 1 ? anterior : null;
+  const comSol = atual.slot >= SLOT_SOL_INICIO && atual.slot <= SLOT_SOL_FIM;
 
   // --- Status do próprio inversor ----------------------------------------
   if (atual.statusFalha === STATUS_FALHA) {
@@ -177,7 +216,7 @@ export function avaliarInversor(dados: {
     });
   }
 
-  // --- Tensão CA por fase -------------------------------------------------
+  // --- Tensão CA por fase (PRODIST, sem quartil) ---------------------------
   for (const [fase, campo] of FASES) {
     const v = atual[campo];
     if (v === null) continue;
@@ -204,7 +243,8 @@ export function avaliarInversor(dados: {
       // A chave muda com a faixa: passar de precária a crítica abre outro
       // alerta, mais grave, e o da precária fecha sozinho.
       chave: `tensao_${faixa}_${fase}`,
-      gravidade: faixa === "critica" ? "falha" : "alerta",
+      // Fase na faixa crítica vai para o WhatsApp (16/12/2026).
+      gravidade: faixa === "critica" ? "critico" : "alerta",
       texto: `${sentido} na fase ${fase}: ${fmtV(v)} V (${faixa === "critica" ? "crítica" : "precária"})`,
       desdeSlot: inicioDaSequencia(validas, (l) => {
         const f = faixaTensao(l[campo]);
@@ -214,14 +254,13 @@ export function avaliarInversor(dados: {
   }
 
   // --- Geração --------------------------------------------------------------
-  const temFalhaDeclarada = ocorrencias.some((o) => o.gravidade === "critico");
-  if (
+  const temFalhaDeclarada = ocorrencias.some((o) => o.chave === "falha_inversor" || o.chave.startsWith("fase_sem_tensao"));
+  const semGeracao =
     !temFalhaDeclarada &&
+    comSol &&
     atual.potenciaAtivaKw === 0 &&
-    parConsecutivo?.potenciaAtivaKw === 0 &&
-    atual.slot >= SLOT_SOL_INICIO &&
-    atual.slot <= SLOT_SOL_FIM
-  ) {
+    parConsecutivo?.potenciaAtivaKw === 0;
+  if (semGeracao) {
     ocorrencias.push({
       chave: "sem_geracao",
       gravidade: "falha",
@@ -230,22 +269,74 @@ export function avaliarInversor(dados: {
     });
   }
 
-  const abaixo = (l: LeituraParaAnalise | null) => {
-    if (!l || l.potenciaAtivaKw === null) return null;
-    const ref = dados.referencias.get(l.slot);
-    if (!ref || ref.amostras < MIN_AMOSTRAS_REFERENCIA_POTENCIA) return null;
-    if (ref.mediana < POTENCIA_MINIMA_PARA_COMPARAR_KW) return null;
-    return l.potenciaAtivaKw < ref.mediana * FATOR_POTENCIA_ABAIXO_DO_NORMAL ? ref : null;
-  };
-  const refAtual = abaixo(atual);
-  if (refAtual && abaixo(parConsecutivo) && !ocorrencias.some((o) => o.texto.startsWith("Sem geração"))) {
-    const pct = Math.round(((atual.potenciaAtivaKw ?? 0) / refAtual.mediana) * 100);
-    ocorrencias.push({
-      chave: "potencia_baixa",
-      gravidade: "alerta",
-      texto: `Potência ${pct}% do normal para o horário (${fmtV(refAtual.mediana)} kW)`,
-      desdeSlot: parConsecutivo!.slot,
-    });
+  // --- Entrada MPPT/string em 0 A -------------------------------------------
+  // Só com o inversor gerando: alguma outra entrada dele acima de 0,5 A prova
+  // que há sol. Sem isso, nuvem pesada às 8h acusaria todas as entradas.
+  const zeradas = new Set<string>();
+  if (comSol && !temFalhaDeclarada && !semGeracao && parConsecutivo) {
+    const correntes = correntesPorEntrada(atual);
+    const haSol = correntes.some((c) => c.corrente > CORRENTE_MINIMA_A);
+    const antes = new Map(correntesPorEntrada(parConsecutivo).map((c) => [c.entrada, c.corrente]));
+    if (haSol) {
+      for (const { entrada, corrente } of correntes) {
+        if (corrente !== 0 || antes.get(entrada) !== 0) continue;
+        if (ignoradas.has(entrada) || !dados.entradasAtivas?.has(entrada)) continue;
+        zeradas.add(entrada);
+        const [tipo, n] = entrada.split(":");
+        const campo = tipo === "mppt" ? "mpptCorrente" : "stringCorrente";
+        ocorrencias.push({
+          chave: `entrada_zero_${entrada.replace(":", "_")}`,
+          gravidade: "critico",
+          texto: `${rotuloEntrada(entrada)} em 0 A com sol (circuito aberto, fusível ou disjuntor?)`,
+          desdeSlot: inicioDaSequencia(validas, (l) => l[campo]?.[Number(n) - 1] === 0),
+        });
+      }
+    }
+  }
+
+  // --- Quartil histórico ------------------------------------------------------
+  const cfg = dados.configuracao;
+  const quartis = dados.quartis;
+  if (
+    cfg &&
+    quartis &&
+    atual.slot >= cfg.slotInicioQuartil &&
+    atual.slot <= cfg.slotFimQuartil &&
+    !temFalhaDeclarada &&
+    !semGeracao
+  ) {
+    const desvios: Desvio[] = [];
+    for (const [id, q] of quartis) {
+      const entrada = entradaDaGrandeza(id);
+      if (entrada && (ignoradas.has(entrada) || zeradas.has(entrada))) continue;
+      // Com entrada em 0 A já aberta como crítico, a queda de potência, de
+      // energia e de corrente nas fases é consequência dela, não outro problema.
+      if (zeradas.size && !entrada) continue;
+      const desvio = desvioDoQuartil(atual, id, q, cfg.minDiasQuartil);
+      if (desvio) desvios.push(desvio);
+    }
+
+    // Potência abaixo do normal é a causa que a manutenção precisa ver: uma
+    // Atenção só, e não uma por fase, MPPT e string que caíram junto (sombra,
+    // sujeira, nuvem — tudo cai ao mesmo tempo). Desvio de entrada isolado, com
+    // a potência normal, continua abrindo o seu.
+    const potencia = desvios.find((d) => d.id === "potencia" && d.sentido === "abaixo");
+    const lista = potencia ? [potencia] : desvios;
+    for (const desvio of lista) {
+      const q = desvio.quartis;
+      const def = definicaoGrandeza(desvio.id)!;
+      const limite = desvio.sentido === "abaixo" ? q.limiteInferior : q.limiteSuperior;
+      const junto = potencia ? desvios.length - 1 : 0;
+      ocorrencias.push({
+        chave: `${PREFIXO_QUARTIL}${desvio.id.replace(":", "_")}`,
+        gravidade: "alerta",
+        texto:
+          `${def.rotulo} ${desvio.sentido === "abaixo" ? "abaixo" : "acima"} do normal do horário: ` +
+          `${fmt(desvio.valor)} ${def.unidade} (limite ${fmt(limite)} ${def.unidade}, ${q.n} dias)` +
+          (junto ? ` · mais ${junto} medida${junto === 1 ? "" : "s"} abaixo junto` : ""),
+        desdeSlot: atual.slot,
+      });
+    }
   }
 
   const ordem = { critico: 0, falha: 1, alerta: 2, offline: 3 } as const;
@@ -256,7 +347,7 @@ export function avaliarInversor(dados: {
   )
     ? "falha"
     : ocorrencias.length
-      ? "alerta"
+      ? "atencao"
       : "normal";
 
   return { status, ocorrencias, ultimaValida: atual, ultimaHoraDispositivo };
@@ -273,26 +364,4 @@ function inicioDaSequencia(
     inicio = validas[i].slot;
   }
   return inicio;
-}
-
-/** Mediana das potências do mesmo slot em dias anteriores. */
-export function referenciasDePotencia(
-  historico: { slot: number; potenciaAtivaKw: number | null }[]
-): Map<number, ReferenciaPotencia> {
-  const porSlot = new Map<number, number[]>();
-  for (const l of historico) {
-    if (l.potenciaAtivaKw === null) continue;
-    const lista = porSlot.get(l.slot) ?? [];
-    lista.push(l.potenciaAtivaKw);
-    porSlot.set(l.slot, lista);
-  }
-  const referencias = new Map<number, ReferenciaPotencia>();
-  for (const [slot, valores] of porSlot) {
-    valores.sort((a, b) => a - b);
-    const meio = Math.floor(valores.length / 2);
-    const mediana =
-      valores.length % 2 ? valores[meio] : (valores[meio - 1] + valores[meio]) / 2;
-    referencias.set(slot, { mediana, amostras: valores.length });
-  }
-  return referencias;
 }

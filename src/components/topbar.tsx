@@ -6,6 +6,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { SinoNotificacoes } from "@/components/pos-venda/sino-notificacoes";
 import { SinoSuprimentos } from "@/components/suprimentos/sino-suprimentos";
 import { SinoSeguranca } from "@/components/seguranca/sino-seguranca";
+import { SinoMonitoramento } from "@/components/monitoramento/sino-monitoramento";
 import { Button } from "@/components/ui/button";
 import {
   Avatar,
@@ -29,6 +30,7 @@ export function Topbar({
   mostrarNotificacoes,
   mostrarSuprimentos = true,
   mostrarSeguranca = false,
+  mostrarMonitoramento = false,
 }: {
   nome: string;
   perfil: Perfil;
@@ -37,6 +39,8 @@ export function Topbar({
   mostrarSuprimentos?: boolean;
   /** Falso quando o administrador escondeu Segurança desta pessoa. */
   mostrarSeguranca?: boolean;
+  /** Quem pode ver o monitoramento de usinas e não o tem escondido. */
+  mostrarMonitoramento?: boolean;
 }) {
   const tituloPagina = useTituloPagina();
 
@@ -73,6 +77,7 @@ export function Topbar({
             o sino dele não depende de permissão como o do pós-venda. */}
         {mostrarSuprimentos && <SinoSuprimentos />}
         {mostrarSeguranca && <SinoSeguranca />}
+        {mostrarMonitoramento && <SinoMonitoramento />}
         {/* O nome some no estreito: com título na barra, os dois brigam pela
             mesma linha e o título é que precisa da largura. */}
         <div className="hidden flex-col items-end leading-tight sm:flex">

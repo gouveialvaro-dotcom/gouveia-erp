@@ -87,9 +87,10 @@ export default async function PaginaCadastroUsinas() {
           retentativa 15 minutos depois de cada uma. Além disso, uma coleta horária (06h às 18h)
           registra status online/offline, potência e energia do dia até o momento.{" "}
           Falhas são avaliadas a cada coleta; usina sem atualizar há 2 horas vira alerta de
-          comunicação a partir das 07h; potência baixa
-          só é comparada depois de haver pelo menos 5 leituras válidas de meio-dia. Alertas são
-          deduplicados e resolvidos quando o problema termina.
+          comunicação a partir das 07h. A coleta de 15 em 15 minutos de cada inversor compara
+          potência, energia, correntes e tensão CC com o quartil do mesmo horário nos últimos dias
+          (ver Configurações) e acusa entrada MPPT/string em 0 A. Alertas são deduplicados e
+          resolvidos quando o problema termina.
         </p>
         <ColetarAgora janelaSugerida={janelaDoHorario()} />
       </section>
@@ -105,7 +106,7 @@ export default async function PaginaCadastroUsinas() {
                 <TableHead>Unidade geradora</TableHead>
                 <TableHead>Plano</TableHead>
                 <TableHead>Situação</TableHead>
-                <TableHead className="w-32" />
+                <TableHead className="w-48" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -158,6 +159,15 @@ export default async function PaginaCadastroUsinas() {
                     <TableCell>
                       {usina.ativo ? (
                         <div className="flex gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            nativeButton={false}
+                            render={<Link href={`/monitoramento/cadastro/${usina.id}`} />}
+                            title="Entradas MPPT/strings em desuso"
+                          >
+                            Entradas
+                          </Button>
                           <form action={desativarUsina}>
                             <input type="hidden" name="usinaId" value={usina.id} />
                             <Button type="submit" variant="ghost" size="sm">

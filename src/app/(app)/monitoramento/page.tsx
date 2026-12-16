@@ -2,19 +2,26 @@ import Link from "next/link";
 import { acessoModulo } from "@/lib/pagina-auth";
 import {
   carregarPainelInversores,
-  type InversorNoPainel,
   type StatusUfv,
   type UfvNoPainel,
 } from "@/lib/monitoramento-painel";
 import {
-  faixaTensao,
   TENSAO_ADEQUADA_MAX,
   TENSAO_ADEQUADA_MIN,
   TENSAO_PRECARIA_MAX,
   TENSAO_PRECARIA_MIN,
   type Ocorrencia,
-  type StatusInversor,
 } from "@/lib/monitoramento-analise";
+import { LinhaInversor } from "@/components/monitoramento/linha-inversor";
+import {
+  COR_BORDA,
+  COR_OCORRENCIA,
+  COR_PILULA,
+  COR_TEXTO,
+  Ponto,
+  ROTULO_STATUS,
+  type Cor,
+} from "@/components/monitoramento/status-visual";
 import { horarioDoSlot } from "@/lib/monitoramento-inversor";
 import { dataRefBrasil, minutosDoDiaBrasil } from "@/lib/monitoramento";
 import { formatarData, formatarDataHora } from "@/lib/format";
@@ -23,8 +30,12 @@ import { cn } from "@/lib/utils";
 // Painel: um cartão por UFV, com cada inversor numa linha (tensões por fase,
 // potência, energia do dia) a partir da coleta de 15 em 15 minutos. Usinas com
 // problema primeiro. Os indicadores do topo filtram (?filtro=).
+//
+// Sem somatório global de potência ou kWp (decisão de 16/12/2026): somar a
+// frota inteira não diz à manutenção onde agir. O topo só conta usinas por
+// status.
 
-const FILTROS: StatusUfv[] = ["normal", "falha", "offline"];
+const FILTROS: StatusUfv[] = ["normal", "atencao", "falha", "offline"];
 
 export default async function PaginaMonitoramento({
   searchParams,
@@ -38,10 +49,10 @@ export default async function PaginaMonitoramento({
   const { ufvs, hoje, ultimaColetaEm } = await carregarPainelInversores();
 
   const normais = ufvs.filter((u) => u.status === "normal");
+  const atencao = ufvs.filter((u) => u.status === "atencao");
   const comFalha = ufvs.filter((u) => u.status === "falha");
   const offline = ufvs.filter((u) => u.status === "offline");
   const inversores = ufvs.reduce((s, u) => s + u.inversores.length, 0);
-  const kwp = ufvs.reduce((s, u) => s + (u.potenciaInstaladaKwp ?? 0), 0);
   const alarmes = comFalha.reduce((s, u) => s + u.ocorrencias.length, 0);
   const criticos = comFalha.reduce((s, u) => s + u.criticos, 0);
   const offlineMaisAntigo = offline
@@ -53,11 +64,11 @@ export default async function PaginaMonitoramento({
 
   return (
     <div className="flex flex-col gap-5">
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Indicador
           rotulo="Total monitoradas"
           valor={ufvs.length}
-          rodape={`${fmtNum(kwp, 0)} kWp · ${inversores} inversores`}
+          rodape={`${inversores} inversor${inversores === 1 ? "" : "es"}`}
           ativo={filtro === null}
           href="/monitoramento"
         />
@@ -68,6 +79,14 @@ export default async function PaginaMonitoramento({
           rodape={`${ufvs.length ? Math.round((normais.length / ufvs.length) * 100) : 0}% da frota · sem alarmes`}
           ativo={filtro === "normal"}
           href={filtro === "normal" ? "/monitoramento" : "/monitoramento?filtro=normal"}
+        />
+        <Indicador
+          rotulo="Atenção"
+          cor="atencao"
+          valor={atencao.length}
+          rodape="fora do normal do horário ou tensão precária"
+          ativo={filtro === "atencao"}
+          href={filtro === "atencao" ? "/monitoramento" : "/monitoramento?filtro=atencao"}
         />
         <Indicador
           rotulo="Com falha"
@@ -92,7 +111,9 @@ export default async function PaginaMonitoramento({
       </section>
 
       <p className="text-xs text-muted-foreground">
-        Clique num indicador para filtrar. Usinas ordenadas por criticidade. Tensões CA fase-neutro
+        Clique num indicador para filtrar. Usinas ordenadas por criticidade. Clique na seta de um
+        inversor para ver correntes, MPPTs e o % do normal; clique num valor para ver o gráfico.
+        Tensões CA fase-neutro
         em V: faixa adequada {TENSAO_ADEQUADA_MIN} a {TENSAO_ADEQUADA_MAX} V (sistema 380/220 V);{" "}
         <span className="text-amber-600 dark:text-amber-400">precária</span> de{" "}
         {TENSAO_PRECARIA_MIN} a {TENSAO_ADEQUADA_MIN} ou {TENSAO_ADEQUADA_MAX} a{" "}
@@ -108,7 +129,7 @@ export default async function PaginaMonitoramento({
             : "Nenhuma usina neste filtro."}
         </p>
       ) : (
-        <section className="grid gap-4 lg:grid-cols-2">
+        <section className="grid gap-4 2xl:grid-cols-2">
           {visiveis.map((ufv) => (
             <CartaoUfv key={ufv.id} ufv={ufv} />
           ))}
@@ -120,7 +141,7 @@ export default async function PaginaMonitoramento({
 
 // --- Ordenação e formatação --------------------------------------------------
 
-const PESO_STATUS: Record<StatusUfv, number> = { falha: 0, offline: 1, normal: 2 };
+const PESO_STATUS: Record<StatusUfv, number> = { falha: 0, offline: 1, atencao: 2, normal: 3 };
 
 function ordemDeCriticidade(a: UfvNoPainel, b: UfvNoPainel) {
   if (a.status !== b.status) return PESO_STATUS[a.status] - PESO_STATUS[b.status];
@@ -136,10 +157,6 @@ function fmtNum(n: number, casas: number) {
 /** Potência e energia: inteiro a partir de 100, uma casa abaixo disso. */
 function fmtGrandeza(n: number) {
   return fmtNum(n, Math.abs(n) >= 100 ? 0 : 1);
-}
-
-function fmtTensao(v: number) {
-  return v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 /** Relógio de parede de Brasília agora, sem fuso — para comparar com device_time. */
@@ -174,59 +191,10 @@ function quandoOcorreu(o: Ocorrencia, hoje: string) {
 /** Categoria curta do alarme, para o rodapé do quadro "Alarmes". */
 function categoria(o: Ocorrencia) {
   if (o.gravidade === "offline") return "comunicação";
+  if (o.chave.startsWith("quartil_")) return "fora do normal do horário";
+  if (o.chave.startsWith("entrada_zero")) return "entrada CC em 0 A";
   if (/tensão|Fase /i.test(o.texto)) return "qualidade de energia";
-  if (o.texto.startsWith("Potência")) return "desempenho";
   return "inversor";
-}
-
-// --- Cores ---------------------------------------------------------------------
-// A cor nunca é o único sinal: todo status tem texto ao lado.
-
-type Cor = "normal" | "alerta" | "falha" | "offline";
-
-const COR_TEXTO: Record<Cor, string> = {
-  normal: "text-emerald-700 dark:text-emerald-400",
-  alerta: "text-amber-600 dark:text-amber-400",
-  falha: "text-destructive",
-  offline: "text-muted-foreground",
-};
-
-const COR_PONTO: Record<Cor, string> = {
-  normal: "bg-emerald-600",
-  alerta: "bg-amber-500",
-  falha: "bg-destructive",
-  offline: "bg-muted-foreground",
-};
-
-const COR_PILULA: Record<Cor, string> = {
-  normal: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400",
-  alerta: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-400",
-  falha: "bg-red-50 text-destructive dark:bg-red-950",
-  offline: "bg-muted text-muted-foreground",
-};
-
-const ROTULO_INVERSOR: Record<StatusInversor, string> = {
-  normal: "Normal",
-  alerta: "Alerta",
-  falha: "Falha",
-  offline: "Offline",
-};
-
-const ROTULO_UFV: Record<StatusUfv, string> = {
-  normal: "Normal",
-  falha: "Com falha",
-  offline: "Offline",
-};
-
-const COR_OCORRENCIA: Record<Ocorrencia["gravidade"], Cor> = {
-  critico: "falha",
-  falha: "falha",
-  alerta: "alerta",
-  offline: "offline",
-};
-
-function Ponto({ cor }: { cor: Cor }) {
-  return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", COR_PONTO[cor])} />;
 }
 
 // --- Componentes -----------------------------------------------------------------
@@ -278,7 +246,7 @@ function CartaoUfv({ ufv }: { ufv: UfvNoPainel }) {
   const primeira = ufv.ocorrencias[0];
 
   return (
-    <article className="flex flex-col gap-4 rounded-xl border bg-card p-5">
+    <article className={cn("flex flex-col gap-4 rounded-xl border border-l-4 bg-card p-5", COR_BORDA[corUfv])}>
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate text-lg font-semibold">{ufv.cliente}</h2>
@@ -295,7 +263,7 @@ function CartaoUfv({ ufv }: { ufv: UfvNoPainel }) {
           )}
         >
           <Ponto cor={corUfv} />
-          {ROTULO_UFV[ufv.status]}
+          {ufv.status === "falha" ? "Com falha" : ROTULO_STATUS[ufv.status]}
         </span>
       </header>
 
@@ -340,7 +308,7 @@ function CartaoUfv({ ufv }: { ufv: UfvNoPainel }) {
 
       {ufv.inversores.length > 0 ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
+          <table className="w-full min-w-[620px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 <th className="px-3 py-2">Inversor</th>
@@ -350,6 +318,7 @@ function CartaoUfv({ ufv }: { ufv: UfvNoPainel }) {
                 <th className="px-3 py-2 text-right">VC</th>
                 <th className="px-3 py-2 text-right">P (kW)</th>
                 <th className="px-3 py-2 text-right">Hoje (kWh)</th>
+                <th className="px-3 py-2 text-right" title="Entradas CC gerando (acima de 0,5 A) / em uso">CC</th>
               </tr>
             </thead>
             <tbody>
@@ -428,76 +397,4 @@ function Quadro({
       <dd className="text-xs text-muted-foreground">{rodape}</dd>
     </div>
   );
-}
-
-function LinhaInversor({ inv }: { inv: InversorNoPainel }) {
-  const cor: Cor = inv.status;
-  const tituloInversor = [inv.nome, inv.modelo].filter(Boolean).join(" · ");
-
-  return (
-    <tr className="border-b last:border-0">
-      <td className="px-3 py-2">
-        <Link
-          href={`/monitoramento/${inv.plantaId}`}
-          title={tituloInversor}
-          className={cn(
-            "font-mono text-xs tracking-wide hover:underline",
-            inv.status === "falha" ? "text-destructive" : "text-muted-foreground"
-          )}
-        >
-          {inv.rotulo}
-        </Link>
-      </td>
-      <td className="px-3 py-2">
-        <span className={cn("flex items-center gap-1.5", inv.status === "falha" && COR_TEXTO.falha)}>
-          <Ponto cor={cor} />
-          {ROTULO_INVERSOR[inv.status]}
-        </span>
-      </td>
-      <CelulaTensao volts={inv.tensaoFaseA} offline={inv.status === "offline"} />
-      <CelulaTensao volts={inv.tensaoFaseB} offline={inv.status === "offline"} />
-      <CelulaTensao volts={inv.tensaoFaseC} offline={inv.status === "offline"} />
-      <td
-        className={cn(
-          "px-3 py-2 text-right tabular-nums",
-          inv.potenciaKw === 0 && inv.status === "falha" && "font-semibold text-destructive"
-        )}
-      >
-        {inv.potenciaKw === null ? <Vazio /> : fmtGrandeza(inv.potenciaKw)}
-      </td>
-      <td className="px-3 py-2 text-right tabular-nums">
-        {inv.energiaHojeKwh === null ? <Vazio /> : fmtGrandeza(inv.energiaHojeKwh)}
-      </td>
-    </tr>
-  );
-}
-
-/**
- * Tensão com a cor da faixa do PRODIST. Fase que o modelo não tem
- * (monofásico) fica com "—"; inversor offline, com "--".
- */
-function CelulaTensao({ volts, offline }: { volts: number | null; offline: boolean }) {
-  const faixa = faixaTensao(volts);
-  return (
-    <td
-      className={cn(
-        "px-3 py-2 text-right tabular-nums",
-        faixa === "precaria" && "font-semibold text-amber-600 dark:text-amber-400",
-        faixa === "critica" && "font-semibold text-destructive"
-      )}
-      title={
-        faixa === "precaria"
-          ? "Faixa precária (PRODIST)"
-          : faixa === "critica"
-            ? "Faixa crítica (PRODIST)"
-            : undefined
-      }
-    >
-      {volts === null ? offline ? <Vazio /> : <span className="text-muted-foreground">—</span> : fmtTensao(volts)}
-    </td>
-  );
-}
-
-function Vazio() {
-  return <span className="text-muted-foreground">--</span>;
 }
