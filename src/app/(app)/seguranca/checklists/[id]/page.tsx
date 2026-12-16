@@ -8,13 +8,37 @@ import { formatarData, formatarDataHora } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { BadgeSituacao, LegendaRespostas, SiglaResposta } from "@/components/seguranca/marcadores";
-import { FormTratativa } from "@/components/seguranca/form-tratativa";
+import { BadgeSituacaoItem, TratativasItens, type ItemNcTela } from "@/components/seguranca/tratativas-itens";
 
 export default async function PaginaChecklist({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { usuarioId, veTodos, podeTratar } = await contextoSeguranca();
   const c = await carregarChecklist(id);
   if (!c || (!veTodos && c.autorId !== usuarioId)) notFound();
+
+  const itensNc: ItemNcTela[] = c.respostas
+    .filter((r) => r.resposta === "nc" && r.ncSituacao)
+    .map((r) => ({
+      id: r.id,
+      ordem: r.ordem,
+      textoItem: r.textoItem,
+      motivos: r.motivos,
+      observacao: r.observacao,
+      situacao: r.ncSituacao!,
+      prazo: r.ncPrazo,
+      resolvidaEm: r.ncResolvidaEm,
+      resolvidaPor: r.resolvidaPor?.nome ?? null,
+      tratativas: r.tratativas.map((t) => ({
+        id: t.id,
+        texto: t.texto,
+        situacao: t.situacao,
+        prazo: t.prazo,
+        criadoEm: t.criadoEm,
+        autor: t.autor?.nome ?? null,
+        anexos: t.anexos,
+      })),
+    }));
+  const resolvidos = itensNc.filter((i) => i.situacao === "resolvida").length;
 
   return (
     <div className="flex flex-col gap-6 max-w-4xl">
@@ -56,28 +80,19 @@ export default async function PaginaChecklist({ params }: { params: Promise<{ id
         ))}
       </dl>
 
-      {c.situacao !== "conforme" && (
-        <section
-          className={cn(
-            "rounded-lg border p-4 flex flex-col gap-3",
-            c.situacao === "pendente" ? "border-destructive/50 bg-destructive/5" : "bg-card"
-          )}
-        >
-          <h3 className="font-semibold">Tratativa da não conformidade</h3>
-          {c.situacao === "tratada" ? (
-            <div className="text-sm">
-              <p className="whitespace-pre-wrap">{c.tratativa}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {c.tratadoPor?.nome ?? "—"} · {c.tratadoEm ? formatarDataHora(c.tratadoEm) : ""}
-              </p>
-            </div>
-          ) : podeTratar ? (
-            <FormTratativa checklistId={c.id} />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Aguardando o responsável pela frota ou o gestor de SMS.
-            </p>
-          )}
+      {itensNc.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-semibold">Tratativa das não conformidades</h3>
+            <span className={cn("text-sm", resolvidos < itensNc.length ? "text-destructive" : "text-emerald-700")}>
+              {resolvidos} de {itensNc.length} resolvido(s)
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Cada item tem a própria tratativa: registre andamentos (ex.: enviado à oficina, com previsão) e resolva
+            quando estiver corrigido, anexando fotos ou PDF como evidência.
+          </p>
+          <TratativasItens itens={itensNc} podeTratar={podeTratar} />
         </section>
       )}
 
@@ -101,7 +116,10 @@ export default async function PaginaChecklist({ params }: { params: Promise<{ id
                     )}
                     {r.observacao && <p className="mt-1 text-muted-foreground">Obs.: {r.observacao}</p>}
                   </div>
-                  <SiglaResposta resposta={r.resposta} />
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <SiglaResposta resposta={r.resposta} />
+                    {r.ncSituacao && <BadgeSituacaoItem situacao={r.ncSituacao} />}
+                  </div>
                 </div>
               </li>
             );

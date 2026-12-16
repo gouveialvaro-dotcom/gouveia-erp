@@ -6,7 +6,15 @@ import { redirect } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { exigirPapelSeguranca, mensagemDeErro } from "@/lib/seguranca-auth";
 import { notificarSeguranca } from "@/lib/seguranca-notificacoes";
-import { PAPEIS_ASSINATURA, PAPEIS_SEGURANCA, codigoChecklist, type PapelSeguranca } from "@/lib/seguranca";
+import {
+  MAX_ANEXOS_POR_REGISTRO,
+  MAX_BYTES_ENVIO_ANEXOS,
+  PAPEIS_ASSINATURA,
+  PAPEIS_SEGURANCA,
+  TIPOS_ANEXO,
+  codigoChecklist,
+  type PapelSeguranca,
+} from "@/lib/seguranca";
 
 export type EstadoSeguranca = { erro?: string; ok?: string } | undefined;
 
@@ -14,41 +22,110 @@ const texto = (v: FormDataEntryValue | null) => String(v ?? "").trim();
 
 // ---------------------------------------------------------------- tratativa
 
-export async function registrarTratativa(
-  checklistId: string,
+/**
+ * Andamento ou fechamento de UM item não conforme, com fotos e PDF.
+ *
+ * Os arquivos sobem antes; a gravação (registro, anexos, situação do item e,
+ * se foi o último, do checklist) é uma transação só no banco. Se ela falhar,
+ * os arquivos enviados são apagados.
+ */
+export async function registrarTratativaItem(
+  respostaId: string,
   _estado: EstadoSeguranca,
   formData: FormData
 ): Promise<EstadoSeguranca> {
+  const enviados: string[] = [];
   try {
     const { usuarioId } = await exigirPapelSeguranca("responsavel_frota", "gestor_sms");
-    const tratativa = texto(formData.get("tratativa"));
-    if (tratativa.length < 5) return { erro: "Descreva o que foi feito para tratar a não conformidade." };
 
-    const { data, error } = await supabase
-      .from("Checklist")
-      .update({ tratativa, situacao: "tratada", tratadoPorId: usuarioId, tratadoEm: new Date().toISOString() })
-      .eq("id", checklistId)
-      .eq("situacao", "pendente")
-      .select("numero, modeloTitulo, autorId")
+    const descricao = texto(formData.get("texto"));
+    if (descricao.length < 3) return { erro: "Descreva o que foi feito." };
+    const situacao = formData.get("situacao") === "resolvida" ? "resolvida" : "em_andamento";
+    const prazoBruto = texto(formData.get("prazo"));
+    const prazo = /^\d{4}-\d{2}-\d{2}$/.test(prazoBruto) ? prazoBruto : null;
+
+    const arquivos = formData
+      .getAll("anexos")
+      .filter((a): a is File => a instanceof File && a.size > 0);
+    if (arquivos.length > MAX_ANEXOS_POR_REGISTRO) {
+      return { erro: `Envie no máximo ${MAX_ANEXOS_POR_REGISTRO} arquivos por registro.` };
+    }
+    if (arquivos.reduce((t, a) => t + a.size, 0) > MAX_BYTES_ENVIO_ANEXOS) {
+      return { erro: "Os arquivos passam de 4 MB juntos. Envie em mais de um registro." };
+    }
+    const invalido = arquivos.find((a) => !(TIPOS_ANEXO as readonly string[]).includes(a.type));
+    if (invalido) return { erro: `"${invalido.name}" não é foto (JPG, PNG) nem PDF.` };
+
+    const { data: resposta } = await supabase
+      .from("ChecklistResposta")
+      .select("checklistId, ordem, textoItem")
+      .eq("id", respostaId)
       .maybeSingle();
-    if (error) return { erro: error.message };
-    if (!data) return { erro: "Este checklist não tem não conformidade em aberto." };
+    if (!resposta) return { erro: "Item não encontrado." };
 
-    // Quem preencheu fica sabendo que o problema foi resolvido.
-    if (data.autorId !== usuarioId) {
-      await notificarSeguranca([data.autorId], {
-        tipo: "nc_tratada",
-        titulo: `${codigoChecklist(data.numero)} · ${data.modeloTitulo}: não conformidade tratada`,
-        detalhe: tratativa,
-        checklistId,
-        referencia: checklistId,
+    const anexos = [];
+    for (const arquivo of arquivos) {
+      const extensao = arquivo.type === "application/pdf" ? "pdf" : arquivo.type.split("/")[1].replace("jpeg", "jpg");
+      const caminho = `checklists/${resposta.checklistId}/tratativas/${crypto.randomUUID()}.${extensao}`;
+      const { error } = await supabase.storage
+        .from("seguranca")
+        .upload(caminho, Buffer.from(await arquivo.arrayBuffer()), { contentType: arquivo.type });
+      if (error) throw new Error(`Falha ao guardar "${arquivo.name}": ${error.message}`);
+      enviados.push(caminho);
+      anexos.push({ caminho, nome: arquivo.name.slice(0, 200), tipoMime: arquivo.type, tamanho: arquivo.size });
+    }
+
+    const { data, error } = await supabase.rpc("seguranca_registrar_tratativa_item", {
+      p_resposta_id: respostaId,
+      p_autor_id: usuarioId,
+      p_texto: descricao,
+      p_situacao: situacao,
+      p_prazo: situacao === "em_andamento" ? prazo : null,
+      p_anexos: anexos,
+    });
+    if (error) {
+      if (enviados.length) await supabase.storage.from("seguranca").remove(enviados);
+      return { erro: error.code === "P0001" ? error.message : "Falha ao registrar a tratativa." };
+    }
+    const r = data as { checklistId: string; itensAbertos: number; checklistTratado: boolean };
+
+    // Quem preencheu fica sabendo de cada item resolvido e do fechamento.
+    const { data: checklist } = await supabase
+      .from("Checklist")
+      .select("numero, modeloTitulo, autorId")
+      .eq("id", r.checklistId)
+      .single();
+    if (checklist && situacao === "resolvida") {
+      const codigo = codigoChecklist(checklist.numero);
+      await notificarSeguranca([checklist.autorId], {
+        tipo: "nc_item_resolvido",
+        titulo: `${codigo} · item ${resposta.ordem} resolvido`,
+        detalhe: `${resposta.textoItem}: ${descricao}`,
+        checklistId: r.checklistId,
+        referencia: respostaId,
         geradaPorId: usuarioId,
       });
+      if (r.checklistTratado) {
+        await notificarSeguranca([checklist.autorId], {
+          tipo: "nc_tratada",
+          titulo: `${codigo} · ${checklist.modeloTitulo}: todas as não conformidades resolvidas`,
+          detalhe: null,
+          checklistId: r.checklistId,
+          referencia: r.checklistId,
+          geradaPorId: usuarioId,
+        });
+      }
     }
 
     revalidatePath("/seguranca", "layout");
-    return { ok: "Tratativa registrada." };
+    if (situacao === "em_andamento") return { ok: "Andamento registrado." };
+    return {
+      ok: r.checklistTratado
+        ? "Item resolvido. Todas as não conformidades deste checklist estão resolvidas."
+        : `Item resolvido. Falta${r.itensAbertos > 1 ? "m" : ""} ${r.itensAbertos} item(ns).`,
+    };
   } catch (erro) {
+    if (enviados.length) await supabase.storage.from("seguranca").remove(enviados).catch(() => null);
     return { erro: mensagemDeErro(erro) };
   }
 }

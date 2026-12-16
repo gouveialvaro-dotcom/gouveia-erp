@@ -583,9 +583,10 @@ na cotação, aprovação parcial). Código em
 
 ### Segurança (checklists digitais)
 
-Migrações `021-seguranca.sql` (tabelas, função, bucket) e
+Migrações `021-seguranca.sql` (tabelas, função, bucket),
 `022-seguranca-modelos-iniciais.sql` (Munck, cinto/talabarte, retroescavadeira
-e cesto aéreo, importados dos Word do SGI).
+e cesto aéreo, importados dos Word do SGI) e `025-seguranca-tratativa-por-item.sql`
+(tratativa por item com anexos).
 
 - **Acesso** — todo perfil tem escrita (qualquer um preenche). Papéis em
   `PapelUsuarioSeguranca`: `responsavel_frota` (recebe alerta de NC e registra
@@ -610,11 +611,25 @@ e cesto aéreo, importados dos Word do SGI).
   `/pacote` (modelos, clientes, centros, equipamentos, funcionários) e
   `/sincronizar` (idempotente pelo id gerado no aparelho; cada checklist vai
   com o token de quem preencheu). No iPhone, instalar na tela inicial.
+- **Tratativa por item** — cada resposta NC tem `ncSituacao` (aberta → em
+  andamento → resolvida, com `ncPrazo` opcional) e um histórico em
+  `TratativaItem`, com fotos/PDF em `AnexoTratativa`. Um trigger marca o item
+  NC como `aberta` ao chegar; `seguranca_registrar_tratativa_item` grava o
+  registro e os anexos numa transação e passa o checklist a `tratada` quando
+  o último item é resolvido. As colunas `tratativa`/`tratadoEm` de `Checklist`
+  ficaram só para os checklists antigos (a 025 copiou o texto para os itens).
+  Anexos: JPG/PNG/WEBP/PDF, até 6 por registro e 4 MB por envio (limite de
+  requisição da Vercel); fotos são reduzidas no navegador antes de subir.
 - **Alerta** — ao chegar checklist com NC, aviso no sino de Segurança
-  (`NotificacaoSeguranca`) para os papéis; a tratativa avisa o autor.
-- **PDF** — `/checklists-seguranca/[id]`, impressão do navegador.
-- **Storage** — bucket privado **`seguranca`** (assinaturas PNG), servido por
-  `/api/seguranca/assinaturas/[id]`.
+  (`NotificacaoSeguranca`) para os papéis; cada item resolvido avisa o autor
+  (`nc_item_resolvido`) e o fechamento do último também (`nc_tratada`).
+- **PDF** — `/checklists-seguranca/[id]`, impressão do navegador. Cabeçalho
+  com o código do formulário e o nº de controle (`codigoChecklist`: CK001,
+  CK002...); no fim, a tratativa de cada item com as fotos.
+- **Storage** — bucket privado **`seguranca`** (limite de 10 MB por arquivo):
+  assinaturas PNG por `/api/seguranca/assinaturas/[id]` e anexos das
+  tratativas por `/api/seguranca/anexos/[id]` (`?baixar=1` baixa com o nome
+  original).
 - **Teste local em build de produção** — `next start` precisa de
   `AUTH_TRUST_HOST=true` (a Vercel já define). Dados fictícios em
   `.dev/seed-seguranca.sql` (só banco de desenvolvimento).
