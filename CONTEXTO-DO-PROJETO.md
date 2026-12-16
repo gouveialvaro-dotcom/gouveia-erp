@@ -585,13 +585,16 @@ na cotação, aprovação parcial). Código em
 
 Migrações `021-seguranca.sql` (tabelas, função, bucket),
 `022-seguranca-modelos-iniciais.sql` (Munck, cinto/talabarte, retroescavadeira
-e cesto aéreo, importados dos Word do SGI) e `025-seguranca-tratativa-por-item.sql`
-(tratativa por item com anexos).
+e cesto aéreo, importados dos Word do SGI), `025-seguranca-tratativa-por-item.sql`
+(tratativa por item com anexos) e `026-seguranca-categorias-foto.sql` (categorias
+e foto de quem assinou).
 
 - **Acesso** — todo perfil tem escrita (qualquer um preenche). Papéis em
   `PapelUsuarioSeguranca`: `responsavel_frota` (recebe alerta de NC e registra
   a tratativa) e `gestor_sms` (também mantém modelos, motivos e equipamentos e
-  vê todos os checklists). Sem ninguém com papel, os alertas vão aos admins.
+  vê todos os checklists). Categorias e equipamentos: `responsavel_frota`,
+  `gestor_sms` e admin (`gereEquipamentos`). Sem ninguém com papel, os alertas
+  vão aos admins.
   Papéis definidos pelo admin em `/seguranca/configuracao`.
 - **Respostas** — C (conforme), NC (não conforme: motivo da lista ou
   observação obrigatória), NA (não se aplica), NI (não inspecionado:
@@ -601,6 +604,13 @@ e cesto aéreo, importados dos Word do SGI) e `025-seguranca-tratativa-por-item.
   operador + encarregado). O checklist preenchido guarda o retrato dos textos.
 - **Equipamentos** — os veículos ativos de `Veiculo` (chave `v:`) e os de
   `EquipamentoSeguranca` (chave `e:`: máquinas, cestos, cintos, talabartes).
+- **Categorias** — cadastro `CategoriaChecklist`. Cada modelo tem `categoriaId`
+  (o texto `categoria` do modelo é o nome dela, mantido em sincronia porque
+  agrupa os modelos no app). Equipamentos e veículos da frota ligam-se a uma ou
+  mais categorias em `EquipamentoCategoriaChecklist`; no app, o checklist só
+  lista os equipamentos da categoria do modelo. Equipamento sem categoria
+  aparece em todos (veículo novo na frota não some do app); a tela de
+  equipamentos mostra quantos estão assim.
 - **App de campo** — `/campo`, fora do grupo `(app)` e liberado no
   `auth.config` (não usa a sessão do ERP). Página estática + service worker
   `public/sw-campo.js` + IndexedDB: abre e preenche sem internet. Aparelho
@@ -611,6 +621,15 @@ e cesto aéreo, importados dos Word do SGI) e `025-seguranca-tratativa-por-item.
   `/pacote` (modelos, clientes, centros, equipamentos, funcionários) e
   `/sincronizar` (idempotente pelo id gerado no aparelho; cada checklist vai
   com o token de quem preencheu). No iPhone, instalar na tela inicial.
+  "Salvar incompleto" guarda no aparelho com o status **Preenchimento
+  incompleto** (`rascunho` no código), retomável depois. Ao final, depois das
+  assinaturas, uma **foto** obrigatória de quem assinou (reduzida a 1280 px no
+  aparelho; `Checklist.fotoCaminho`, servida por
+  `/api/seguranca/checklists/[id]/foto`). **PDF no app**: gerado no próprio
+  aparelho com jsPDF (`campo/pdf-checklist.ts`, carregado sob demanda e
+  pré-carregado com internet para funcionar offline); abre o compartilhar do
+  celular ou baixa. Assinaturas e foto ficam no aparelho por 30 dias depois do
+  envio, para o PDF sair completo.
 - **Tratativa por item** — cada resposta NC tem `ncSituacao` (aberta → em
   andamento → resolvida, com `ncPrazo` opcional) e um histórico em
   `TratativaItem`, com fotos/PDF em `AnexoTratativa`. Um trigger marca o item
@@ -620,6 +639,8 @@ e cesto aéreo, importados dos Word do SGI) e `025-seguranca-tratativa-por-item.
   ficaram só para os checklists antigos (a 025 copiou o texto para os itens).
   Anexos: JPG/PNG/WEBP/PDF, até 6 por registro e 4 MB por envio (limite de
   requisição da Vercel); fotos são reduzidas no navegador antes de subir.
+- **Painel** — além dos totais do período, "Equipamentos não conformes": quantos
+  equipamentos têm item NC aberto ou em andamento (qualquer data), com a lista.
 - **Alerta** — ao chegar checklist com NC, aviso no sino de Segurança
   (`NotificacaoSeguranca`) para os papéis; cada item resolvido avisa o autor
   (`nc_item_resolvido`) e o fechamento do último também (`nc_tratada`).

@@ -49,8 +49,8 @@ async function executar(): Promise<ResultadoSync> {
           numero: corpo.numero,
           situacao: corpo.situacao,
           enviadoEm: Date.now(),
-          // A imagem já está no servidor; não precisa ocupar o aparelho.
-          assinaturas: c.assinaturas.map((a) => ({ ...a, imagem: "" })),
+          // Assinaturas e foto ficam no aparelho por um tempo para o PDF sair
+          // completo mesmo sem internet (ver limparAntigos).
         });
         resultado.enviados += 1;
       } else if (resposta.status === 401) {
@@ -67,7 +67,20 @@ async function executar(): Promise<ResultadoSync> {
       break; // caiu a rede no meio: tenta tudo de novo depois
     }
   }
+  await limparAntigos();
   return resultado;
+}
+
+const GUARDAR_IMAGENS_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Enviado há mais de 30 dias: tira as imagens (o PDF completo continua no ERP). */
+async function limparAntigos() {
+  const limite = Date.now() - GUARDAR_IMAGENS_MS;
+  for (const c of await listar("checklists")) {
+    if (c.status !== "enviado" || (c.enviadoEm ?? 0) > limite) continue;
+    if (!c.foto && c.assinaturas.every((a) => !a.imagem)) continue;
+    await gravar("checklists", { ...c, foto: null, assinaturas: c.assinaturas.map((a) => ({ ...a, imagem: "" })) });
+  }
 }
 
 /** Baixa o pacote com o token de qualquer pessoa válida do aparelho. */

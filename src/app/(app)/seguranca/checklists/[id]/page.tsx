@@ -155,6 +155,19 @@ export default async function PaginaChecklist({ params }: { params: Promise<{ id
           ))}
         </div>
       </section>
+
+      {c.fotoCaminho && (
+        <section className="flex flex-col gap-3">
+          <h3 className="font-semibold">Foto de quem assinou</h3>
+          <figure className="rounded-lg border bg-card p-3 sm:max-w-md">
+            <a href={`/api/seguranca/checklists/${c.id}/foto`} target="_blank" rel="noreferrer">
+              {/* eslint-disable-next-line @next/next/no-img-element -- imagem privada via link assinado */}
+              <img src={`/api/seguranca/checklists/${c.id}/foto`} alt="Foto de quem assinou" className="max-h-80 w-full object-contain" />
+            </a>
+            {c.fotoEm && <figcaption className="mt-2 text-xs text-muted-foreground">Tirada em {formatarDataHora(c.fotoEm)}</figcaption>}
+          </figure>
+        </section>
+      )}
     </div>
   );
 }

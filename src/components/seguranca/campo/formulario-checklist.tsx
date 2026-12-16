@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronLeft, Info } from "lucide-react";
+import { AlertTriangle, Camera, ChevronLeft, Info } from "lucide-react";
 import {
   EXPLICACAO_RESPOSTA,
   RESPOSTAS,
@@ -52,7 +52,28 @@ function conferir(c: ChecklistLocal, modelo: ModeloPacote): Problema[] {
       problemas.push({ alvo: `assinatura-${papel}`, texto: `Falta a assinatura: ${ROTULO_ASSINATURA[papel]}.` });
     }
   }
+  if (!c.foto?.imagem) problemas.push({ alvo: "foto", texto: "Falta a foto de quem assinou." });
   return problemas;
+}
+
+/** Foto da câmera (3–6 MB) vira JPEG de até 1280 px, ~150–300 KB: cabe no aparelho e no envio. */
+async function reduzirFoto(arquivo: File) {
+  const bitmap = await createImageBitmap(arquivo);
+  const escala = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * escala);
+  canvas.height = Math.round(bitmap.height * escala);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL("image/jpeg", 0.8);
+}
+
+/** Equipamentos que servem para o checklist: os da categoria do modelo e os sem categoria. */
+function equipamentosDoModelo(pacote: PacoteCampo, modelo: ModeloPacote) {
+  if (!modelo.categoriaId) return pacote.equipamentos;
+  return pacote.equipamentos.filter(
+    (e) => !e.categoriaIds || e.categoriaIds.length === 0 || e.categoriaIds.includes(modelo.categoriaId!)
+  );
 }
 
 export function FormularioChecklist({
@@ -72,6 +93,9 @@ export function FormularioChecklist({
 }) {
   const [c, setC] = useState(inicial);
   const [tentouConcluir, setTentouConcluir] = useState(false);
+  const [lendoFoto, setLendoFoto] = useState(false);
+  const [erroFoto, setErroFoto] = useState<string | null>(null);
+  const entradaFoto = useRef<HTMLInputElement>(null);
   const [buscaEquip, setBuscaEquip] = useState("");
   const [obsAbertas, setObsAbertas] = useState<Set<string>>(
     () => new Set(Object.entries(inicial.respostas).filter(([, r]) => r.observacao).map(([id]) => id))
@@ -116,21 +140,37 @@ export function FormularioChecklist({
   const ncs = modelo.itens.filter((i) => c.respostas[i.id]?.resposta === "nc");
   const respondidos = modelo.itens.filter((i) => c.respostas[i.id]?.resposta).length;
 
+  const doModelo = useMemo(() => equipamentosDoModelo(pacote, modelo), [pacote, modelo]);
   const equipamentos = useMemo(() => {
     const termo = buscaEquip.trim().toLowerCase();
-    const lista = pacote.equipamentos;
+    const lista = doModelo;
     if (!termo) return lista.slice(0, 30);
     return lista
       .filter((e) => `${e.descricao} ${e.categoria} ${e.identificacao ?? ""}`.toLowerCase().includes(termo))
       .slice(0, 30);
-  }, [buscaEquip, pacote.equipamentos]);
+  }, [buscaEquip, doModelo]);
+
+  async function escolherFoto(arquivo: File | undefined) {
+    if (!arquivo) return;
+    setErroFoto(null);
+    setLendoFoto(true);
+    try {
+      mudar({ foto: { imagem: await reduzirFoto(arquivo), tiradaEm: new Date().toISOString() } });
+    } catch {
+      setErroFoto("Não foi possível ler a foto. Tente de novo.");
+    } finally {
+      setLendoFoto(false);
+      if (entradaFoto.current) entradaFoto.current.value = "";
+    }
+  }
   const equipEscolhido = pacote.equipamentos.find((e) => e.chave === c.equipamentoChave);
 
   // Sai gravando na hora (o salvamento automático espera 300 ms). Checklist
   // aberto e abandonado sem nada marcado não vira rascunho.
   function sair() {
     encerrado.current = true;
-    const vazio = Object.values(c.respostas).every((r) => !r.resposta) && c.assinaturas.every((a) => !a.imagem);
+    const vazio =
+      Object.values(c.respostas).every((r) => !r.resposta) && c.assinaturas.every((a) => !a.imagem) && !c.foto?.imagem;
     const acao = vazio && c.status === "rascunho" ? apagar("checklists", c.id) : gravar("checklists", { ...c, atualizadoEm: Date.now() });
     acao.finally(aoSair);
   }
@@ -163,7 +203,7 @@ export function FormularioChecklist({
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">{modelo.titulo}</div>
           <div className="text-xs text-muted-foreground">
-            {modelo.codigo} · {respondidos}/{modelo.itens.length} itens · salvo no aparelho
+            {modelo.codigo} · {respondidos}/{modelo.itens.length} itens · salvo no aparelho como preenchimento incompleto
           </div>
         </div>
       </header>
@@ -441,6 +481,44 @@ export function FormularioChecklist({
         })}
       </section>
 
+      <section
+        id="foto"
+        className={cn(
+          "flex flex-col gap-2 rounded-lg border bg-card p-3",
+          alvosComProblema.has("foto") && "border-destructive ring-2 ring-destructive/40"
+        )}
+      >
+        <div>
+          <h3 className="font-semibold">Foto de quem assinou</h3>
+          <p className="text-sm text-muted-foreground">
+            Tire uma foto de quem assinou, de preferência junto ao equipamento. Ela comprova a assinatura.
+          </p>
+        </div>
+        {c.foto?.imagem && (
+          // eslint-disable-next-line @next/next/no-img-element -- imagem local do aparelho
+          <img src={c.foto.imagem} alt="Foto de quem assinou" className="max-h-72 w-full rounded-md border object-contain bg-muted" />
+        )}
+        <input
+          ref={entradaFoto}
+          type="file"
+          accept="image/*"
+          capture="user"
+          className="hidden"
+          aria-label="Foto de quem assinou"
+          onChange={(e) => escolherFoto(e.target.files?.[0])}
+        />
+        <Button
+          type="button"
+          variant={c.foto?.imagem ? "outline" : "default"}
+          className="h-12"
+          disabled={lendoFoto}
+          onClick={() => entradaFoto.current?.click()}
+        >
+          <Camera className="h-5 w-5" /> {lendoFoto ? "Preparando…" : c.foto?.imagem ? "Tirar outra foto" : "Tirar foto"}
+        </Button>
+        {erroFoto && <p className="text-sm text-destructive">{erroFoto}</p>}
+      </section>
+
       {tentouConcluir && problemas.length > 0 && (
         <div className="rounded-lg border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
           <p className="font-semibold">Falta completar:</p>
@@ -455,8 +533,8 @@ export function FormularioChecklist({
 
       <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 p-3 backdrop-blur">
         <div className="mx-auto flex max-w-2xl gap-2">
-          <Button variant="outline" className="h-12 flex-1" onClick={sair}>
-            Salvar e sair
+          <Button variant="outline" className="h-12 flex-1 leading-tight whitespace-normal" onClick={sair}>
+            Salvar incompleto
           </Button>
           <Button className="h-12 flex-[2]" onClick={concluir}>
             Concluir checklist

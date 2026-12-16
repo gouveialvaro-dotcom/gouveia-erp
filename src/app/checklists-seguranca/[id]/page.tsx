@@ -205,6 +205,17 @@ export default async function PaginaImprimirChecklist({ params }: { params: Prom
             </div>
           ))}
         </div>
+
+        {c.fotoCaminho && (
+          <div className="flex flex-col items-center gap-1 pt-2" style={{ breakInside: "avoid" }}>
+            <div className="self-stretch flex justify-between text-[10px]">
+              <b>Foto de quem assinou</b>
+              {c.fotoEm && <span>{formatarDataHora(c.fotoEm)}</span>}
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element -- imagem privada via link assinado */}
+            <img src={`/api/seguranca/checklists/${c.id}/foto`} alt="Foto de quem assinou" className="max-h-72 object-contain border border-black/30" />
+          </div>
+        )}
       </div>
     </div>
   );

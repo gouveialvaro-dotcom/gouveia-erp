@@ -13,6 +13,9 @@ import { hojeSaoPaulo, somarDiasIso } from "@/lib/suprimentos";
 
 const BUCKET = "seguranca";
 const TAMANHO_MAXIMO_ASSINATURA = 600 * 1024;
+// O app reduz a foto para ~300 KB; a folga cobre câmera de resolução alta.
+const TAMANHO_MAXIMO_FOTO = 2 * 1024 * 1024;
+const PREFIXO_FOTO = "data:image/jpeg;base64,";
 
 const schema = z.object({
   id: z.string().uuid(),
@@ -48,6 +51,11 @@ const schema = z.object({
     )
     .min(1)
     .max(PAPEIS_ASSINATURA.length),
+  // Opcional para não recusar o que vem de aparelho com a versão anterior do
+  // app; a versão atual não conclui sem ela.
+  foto: z
+    .object({ imagem: z.string().startsWith(PREFIXO_FOTO), tiradaEm: z.string().datetime({ offset: true }) })
+    .nullish(),
 });
 
 /** Erro de conteúdo: o aparelho mostra a mensagem e não tenta de novo sozinho. */
@@ -59,12 +67,32 @@ async function existe(tabela: "Cliente" | "CentroCusto" | "Funcionario" | "Veicu
   return data?.id ?? null;
 }
 
+/** Foto de quem assinou: caminho fixo por checklist, então reenviar sobrescreve. */
+async function guardarFoto(checklistId: string, foto: { imagem: string; tiradaEm: string }) {
+  const bytes = Buffer.from(foto.imagem.slice(PREFIXO_FOTO.length), "base64");
+  if (bytes.length === 0 || bytes.length > TAMANHO_MAXIMO_FOTO) throw new FotoInvalida();
+  const caminho = `checklists/${checklistId}/foto.jpg`;
+  const { error } = await supabase.storage.from(BUCKET).upload(caminho, bytes, { contentType: "image/jpeg", upsert: true });
+  if (error) throw new Error(`Falha ao guardar a foto: ${error.message}`);
+  const { error: erroBanco } = await supabase
+    .from("Checklist")
+    .update({ fotoCaminho: caminho, fotoEm: foto.tiradaEm })
+    .eq("id", checklistId);
+  if (erroBanco) throw new Error(erroBanco.message);
+}
+
+class FotoInvalida extends Error {}
+
 export async function POST(request: Request) {
   try {
     const autor = await exigirUsuarioCampo(request);
     const corpo = schema.safeParse(await request.json().catch(() => null));
     if (!corpo.success) return invalido("Checklist com dados incompletos. Abra e confira o preenchimento.");
     const c = corpo.data;
+    // Antes de gravar qualquer coisa: foto grande demais volta para o aparelho.
+    if (c.foto && ((c.foto.imagem.length - PREFIXO_FOTO.length) * 3) / 4 > TAMANHO_MAXIMO_FOTO) {
+      return invalido("A foto está grande demais. Tire outra e conclua de novo.");
+    }
 
     // Já recebido: devolve o que está gravado.
     const { data: ja } = await supabase
@@ -74,6 +102,8 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (ja) {
       if (ja.autorId !== autor.id) return invalido("Este checklist já foi enviado por outra pessoa.");
+      // A rede pode ter caído entre gravar o checklist e gravar a foto.
+      if (c.foto) await guardarFoto(c.id, c.foto);
       return NextResponse.json({ id: ja.id, numero: ja.numero, situacao: ja.situacao });
     }
 
@@ -162,6 +192,7 @@ export async function POST(request: Request) {
       throw new Error(error.message);
     }
     const resultado = data as { id: string; numero: number; situacao: string; novo: boolean };
+    if (c.foto) await guardarFoto(c.id, c.foto);
 
     if (resultado.novo && resultado.situacao === "pendente") {
       const ncs = respostas.filter((r) => r.resposta === "nc");
@@ -183,6 +214,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ id: resultado.id, numero: resultado.numero, situacao: resultado.situacao });
   } catch (erro) {
+    if (erro instanceof FotoInvalida) return invalido("A foto está grande demais. Tire outra e conclua de novo.");
     return respostaErroCampo(erro);
   }
 }

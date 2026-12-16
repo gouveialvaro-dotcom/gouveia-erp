@@ -14,6 +14,71 @@ export type Database = {
   }
   public: {
     Tables: {
+      EquipamentoCategoriaChecklist: {
+        Row: {
+          categoriaId: string
+          equipamentoId: string | null
+          id: string
+          veiculoId: string | null
+        }
+        Insert: {
+          categoriaId: string
+          equipamentoId?: string | null
+          id?: string
+          veiculoId?: string | null
+        }
+        Update: {
+          categoriaId?: string
+          equipamentoId?: string | null
+          id?: string
+          veiculoId?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "EquipamentoCategoriaChecklist_categoriaId_fkey"
+            columns: ["categoriaId"]
+            isOneToOne: false
+            referencedRelation: "CategoriaChecklist"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "EquipamentoCategoriaChecklist_equipamentoId_fkey"
+            columns: ["equipamentoId"]
+            isOneToOne: false
+            referencedRelation: "EquipamentoSeguranca"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "EquipamentoCategoriaChecklist_veiculoId_fkey"
+            columns: ["veiculoId"]
+            isOneToOne: false
+            referencedRelation: "Veiculo"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      CategoriaChecklist: {
+        Row: {
+          ativo: boolean
+          criadoEm: string
+          id: string
+          nome: string
+        }
+        Insert: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          nome: string
+        }
+        Update: {
+          ativo?: boolean
+          criadoEm?: string
+          id?: string
+          nome?: string
+        }
+        Relationships: [
+        ]
+      }
       AnexoTratativa: {
         Row: {
           caminho: string
@@ -126,6 +191,8 @@ export type Database = {
           dispositivo: string | null
           equipamentoDescricao: string | null
           equipamentoId: string | null
+          fotoCaminho: string | null
+          fotoEm: string | null
           id: string
           modeloCodigo: string
           modeloId: string
@@ -153,6 +220,8 @@ export type Database = {
           dispositivo?: string | null
           equipamentoDescricao?: string | null
           equipamentoId?: string | null
+          fotoCaminho?: string | null
+          fotoEm?: string | null
           id: string
           modeloCodigo: string
           modeloId: string
@@ -180,6 +249,8 @@ export type Database = {
           dispositivo?: string | null
           equipamentoDescricao?: string | null
           equipamentoId?: string | null
+          fotoCaminho?: string | null
+          fotoEm?: string | null
           id?: string
           modeloCodigo?: string
           modeloId?: string
@@ -369,7 +440,7 @@ export type Database = {
       EquipamentoSeguranca: {
         Row: {
           ativo: boolean
-          categoria: string
+          categoria: string | null
           criadoEm: string
           criadoPorId: string | null
           descricao: string
@@ -378,7 +449,7 @@ export type Database = {
         }
         Insert: {
           ativo?: boolean
-          categoria: string
+          categoria?: string | null
           criadoEm?: string
           criadoPorId?: string | null
           descricao: string
@@ -387,7 +458,7 @@ export type Database = {
         }
         Update: {
           ativo?: boolean
-          categoria?: string
+          categoria?: string | null
           criadoEm?: string
           criadoPorId?: string | null
           descricao?: string
@@ -410,6 +481,7 @@ export type Database = {
           ativo: boolean
           atualizadoEm: string
           categoria: string
+          categoriaId: string | null
           codigo: string
           criadoEm: string
           exigeEquipamento: boolean
@@ -425,6 +497,7 @@ export type Database = {
           ativo?: boolean
           atualizadoEm?: string
           categoria: string
+          categoriaId?: string | null
           codigo: string
           criadoEm?: string
           exigeEquipamento?: boolean
@@ -440,6 +513,7 @@ export type Database = {
           ativo?: boolean
           atualizadoEm?: string
           categoria?: string
+          categoriaId?: string | null
           codigo?: string
           criadoEm?: string
           exigeEquipamento?: boolean
@@ -451,6 +525,13 @@ export type Database = {
           titulo?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "ModeloChecklist_categoriaId_fkey"
+            columns: ["categoriaId"]
+            isOneToOne: false
+            referencedRelation: "CategoriaChecklist"
+            referencedColumns: ["id"]
+          },
         ]
       }
       ModeloChecklistItem: {

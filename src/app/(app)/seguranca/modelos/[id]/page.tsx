@@ -14,14 +14,14 @@ export default async function PaginaModelo({ params }: { params: Promise<{ id: s
     supabase
       .from("ModeloChecklist")
       .select(
-        "id, codigo, titulo, categoria, revisao, periodicidade, exigeEquipamento, assinaturas, instrucoes, ativo, itens:ModeloChecklistItem(id, ordem, secao, texto, ativo, motivos:MotivoNaoConformidade(id, ordem, texto, ativo))"
+        "id, codigo, titulo, categoriaId, revisao, periodicidade, exigeEquipamento, assinaturas, instrucoes, ativo, itens:ModeloChecklistItem(id, ordem, secao, texto, ativo, motivos:MotivoNaoConformidade(id, ordem, texto, ativo))"
       )
       .eq("id", id)
       .maybeSingle(),
-    supabase.from("ModeloChecklist").select("categoria"),
+    supabase.from("CategoriaChecklist").select("id, nome, ativo").order("nome"),
   ]);
   if (!modelo) notFound();
-  const categorias = [...new Set((todos ?? []).map((m) => m.categoria))].sort();
+  const categorias = todos ?? [];
   const itens = [...modelo.itens]
     .sort((a, b) => a.ordem - b.ordem)
     .map((i) => ({ ...i, motivos: [...i.motivos].sort((a, b) => a.ordem - b.ordem) }));

@@ -1,9 +1,12 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useId, useState, useTransition } from "react";
 import {
+  alternarCategoria,
   alternarEquipamento,
   criarModelo,
+  salvarCategoria,
+  salvarCategoriasVeiculo,
   salvarEquipamento,
   salvarItensModelo,
   salvarModelo,
@@ -35,46 +38,68 @@ function Mensagem({ estado }: { estado: EstadoSeguranca }) {
   return null;
 }
 
-// ------------------------------------------------------------- equipamentos
+// --------------------------------------------------------------- categorias
 
-type Equipamento = { id: string; descricao: string; categoria: string; identificacao: string | null; ativo: boolean };
+export type CategoriaOpcao = { id: string; nome: string; ativo: boolean };
 
-export function FormEquipamento({
-  equipamento,
-  categorias,
+/** Caixas "a quais checklists se aplica". Categoria inativa só aparece se já estava marcada. */
+function EscolhaCategorias({ categorias, marcadas }: { categorias: CategoriaOpcao[]; marcadas: string[] }) {
+  const visiveis = categorias.filter((c) => c.ativo || marcadas.includes(c.id));
+  if (visiveis.length === 0) {
+    return <p className="text-sm text-muted-foreground">Cadastre antes as categorias, na aba Categorias.</p>;
+  }
+  return (
+    <div className="flex flex-wrap gap-x-5 gap-y-2">
+      {visiveis.map((c) => (
+        <label key={c.id} className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="categorias"
+            value={c.id}
+            defaultChecked={marcadas.includes(c.id)}
+            className="h-4 w-4 accent-primary"
+          />
+          {c.nome}
+          {!c.ativo && <span className="text-xs text-muted-foreground">(inativa)</span>}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export function FormCategoria({
+  categoria,
   aoTerminar,
 }: {
-  equipamento?: Equipamento;
-  categorias: string[];
+  categoria?: { id: string; nome: string };
   aoTerminar?: () => void;
 }) {
+  const [versao, setVersao] = useState(0);
   const [estado, acao, pendente] = useActionState(async (anterior: EstadoSeguranca, dados: FormData) => {
-    const r = await salvarEquipamento(equipamento?.id ?? null, anterior, dados);
-    if (r?.ok) aoTerminar?.();
+    const r = await salvarCategoria(categoria?.id ?? null, anterior, dados);
+    if (r?.ok) {
+      setVersao((v) => v + 1);
+      aoTerminar?.();
+    }
     return r;
   }, undefined);
 
   return (
     <form action={acao} className="flex flex-wrap items-end gap-3">
-      <div className="flex flex-col gap-1.5 min-w-56 flex-1">
-        <Label>Descrição</Label>
-        <Input name="descricao" defaultValue={equipamento?.descricao} placeholder="Ex.: Retroescavadeira JCB 3CX" required />
-      </div>
-      <div className="flex flex-col gap-1.5 w-56">
-        <Label>Categoria</Label>
-        <Input name="categoria" list="categorias-equip" defaultValue={equipamento?.categoria} placeholder="Ex.: Máquinas" required />
-        <datalist id="categorias-equip">
-          {categorias.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
-      </div>
-      <div className="flex flex-col gap-1.5 w-48">
-        <Label>Placa / nº de série</Label>
-        <Input name="identificacao" defaultValue={equipamento?.identificacao ?? ""} />
+      <div className="flex flex-col gap-1.5 min-w-64 flex-1">
+        {!categoria && <Label htmlFor="nova-categoria">Nova categoria</Label>}
+        <Input
+          key={versao}
+          id={categoria ? undefined : "nova-categoria"}
+          name="nome"
+          defaultValue={categoria?.nome}
+          placeholder="Ex.: Caminhão Munck, Cinto e talabarte, Máquinas"
+          aria-label={categoria ? "Nome da categoria" : undefined}
+          required
+        />
       </div>
       <Button type="submit" disabled={pendente}>
-        {pendente ? "Salvando..." : equipamento ? "Salvar" : "Cadastrar"}
+        {pendente ? "Salvando..." : categoria ? "Salvar" : "Cadastrar"}
       </Button>
       {aoTerminar && (
         <Button type="button" variant="ghost" onClick={aoTerminar}>
@@ -88,7 +113,126 @@ export function FormEquipamento({
   );
 }
 
-export function LinhaEquipamento({ equipamento, categorias }: { equipamento: Equipamento; categorias: string[] }) {
+export function LinhaCategoria({
+  categoria,
+}: {
+  categoria: CategoriaOpcao & { modelos: string[]; equipamentos: number };
+}) {
+  const [editando, setEditando] = useState(false);
+  const [pendente, iniciar] = useTransition();
+  if (editando) {
+    return (
+      <TableRow>
+        <TableCell colSpan={4}>
+          <FormCategoria categoria={categoria} aoTerminar={() => setEditando(false)} />
+        </TableCell>
+      </TableRow>
+    );
+  }
+  return (
+    <TableRow className={cn(!categoria.ativo && "opacity-50")}>
+      <TableCell className="font-medium whitespace-normal">{categoria.nome}</TableCell>
+      <TableCell className="whitespace-normal text-sm">{categoria.modelos.join(", ") || "—"}</TableCell>
+      <TableCell className="text-right">{categoria.equipamentos}</TableCell>
+      <TableCell className="text-right whitespace-nowrap">
+        <Button variant="ghost" size="sm" onClick={() => setEditando(true)}>
+          Renomear
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={pendente}
+          onClick={() => iniciar(() => alternarCategoria(categoria.id, !categoria.ativo))}
+        >
+          {categoria.ativo ? "Desativar" : "Reativar"}
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+// ------------------------------------------------------------- equipamentos
+
+type Equipamento = {
+  id: string;
+  descricao: string;
+  identificacao: string | null;
+  ativo: boolean;
+  categoriaIds: string[];
+};
+
+export function FormEquipamento({
+  equipamento,
+  categorias,
+  aoTerminar,
+}: {
+  equipamento?: Equipamento;
+  categorias: CategoriaOpcao[];
+  aoTerminar?: () => void;
+}) {
+  const id = useId();
+  const [versao, setVersao] = useState(0);
+  const [semCategoria, setSemCategoria] = useState(false);
+  const [estado, acao, pendente] = useActionState(async (anterior: EstadoSeguranca, dados: FormData) => {
+    const r = await salvarEquipamento(equipamento?.id ?? null, anterior, dados);
+    if (r?.ok) {
+      setVersao((v) => v + 1);
+      aoTerminar?.();
+    }
+    return r;
+  }, undefined);
+
+  return (
+    <form
+      key={versao}
+      action={acao}
+      // Confere aqui: um erro vindo do servidor limparia o que foi digitado.
+      onSubmit={(e) => {
+        const marcou = !!e.currentTarget.querySelector("input[name=categorias]:checked");
+        setSemCategoria(!marcou);
+        if (!marcou) e.preventDefault();
+      }}
+      className="flex flex-col gap-3"
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1.5 min-w-56 flex-1">
+          <Label htmlFor={`${id}-descricao`}>Descrição</Label>
+          <Input id={`${id}-descricao`} name="descricao" defaultValue={equipamento?.descricao} placeholder="Ex.: Retroescavadeira JCB 3CX" required />
+        </div>
+        <div className="flex flex-col gap-1.5 w-48">
+          <Label htmlFor={`${id}-identificacao`}>Placa / nº de série</Label>
+          <Input id={`${id}-identificacao`} name="identificacao" defaultValue={equipamento?.identificacao ?? ""} />
+        </div>
+      </div>
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 text-sm font-medium">Aparece nos checklists de</legend>
+        <EscolhaCategorias categorias={categorias} marcadas={equipamento?.categoriaIds ?? []} />
+        {semCategoria && <p className="text-sm text-destructive">Marque a quais checklists o equipamento se aplica.</p>}
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" disabled={pendente}>
+          {pendente ? "Salvando..." : equipamento ? "Salvar" : "Cadastrar"}
+        </Button>
+        {aoTerminar && (
+          <Button type="button" variant="ghost" onClick={aoTerminar}>
+            Cancelar
+          </Button>
+        )}
+        <Mensagem estado={estado} />
+      </div>
+    </form>
+  );
+}
+
+function NomesCategorias({ ids, categorias }: { ids: string[]; categorias: CategoriaOpcao[] }) {
+  if (ids.length === 0) {
+    return <span className="text-amber-700">Sem categoria (aparece em todos)</span>;
+  }
+  const nomes = new Map(categorias.map((c) => [c.id, c.nome]));
+  return <>{ids.map((id) => nomes.get(id) ?? "?").join(", ")}</>;
+}
+
+export function LinhaEquipamento({ equipamento, categorias }: { equipamento: Equipamento; categorias: CategoriaOpcao[] }) {
   const [editando, setEditando] = useState(false);
   const [pendente, iniciar] = useTransition();
   if (editando) {
@@ -103,8 +247,10 @@ export function LinhaEquipamento({ equipamento, categorias }: { equipamento: Equ
   return (
     <TableRow className={cn(!equipamento.ativo && "opacity-50")}>
       <TableCell className="font-medium whitespace-normal">{equipamento.descricao}</TableCell>
-      <TableCell>{equipamento.categoria}</TableCell>
       <TableCell>{equipamento.identificacao ?? "—"}</TableCell>
+      <TableCell className="whitespace-normal text-sm">
+        <NomesCategorias ids={equipamento.categoriaIds} categorias={categorias} />
+      </TableCell>
       <TableCell className="text-right whitespace-nowrap">
         <Button variant="ghost" size="sm" onClick={() => setEditando(true)}>
           Editar
@@ -122,13 +268,56 @@ export function LinhaEquipamento({ equipamento, categorias }: { equipamento: Equ
   );
 }
 
+type VeiculoFrota = { id: string; descricao: string; placa: string | null; categoriaIds: string[] };
+
+export function LinhaVeiculo({ veiculo, categorias }: { veiculo: VeiculoFrota; categorias: CategoriaOpcao[] }) {
+  const [editando, setEditando] = useState(false);
+  const [estado, acao, pendente] = useActionState(async (anterior: EstadoSeguranca, dados: FormData) => {
+    const r = await salvarCategoriasVeiculo(veiculo.id, anterior, dados);
+    if (r?.ok) setEditando(false);
+    return r;
+  }, undefined);
+
+  return (
+    <TableRow>
+      <TableCell className="font-medium whitespace-normal">{veiculo.descricao}</TableCell>
+      <TableCell>{veiculo.placa ?? "—"}</TableCell>
+      <TableCell className="whitespace-normal text-sm">
+        {editando ? (
+          <form action={acao} className="flex flex-col gap-2">
+            <EscolhaCategorias categorias={categorias} marcadas={veiculo.categoriaIds} />
+            <div className="flex gap-2">
+              <Button type="submit" size="sm" disabled={pendente}>
+                {pendente ? "Salvando..." : "Salvar"}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setEditando(false)}>
+                Cancelar
+              </Button>
+            </div>
+            <Mensagem estado={estado} />
+          </form>
+        ) : (
+          <NomesCategorias ids={veiculo.categoriaIds} categorias={categorias} />
+        )}
+      </TableCell>
+      <TableCell className="text-right whitespace-nowrap">
+        {!editando && (
+          <Button variant="ghost" size="sm" onClick={() => setEditando(true)}>
+            Categorias
+          </Button>
+        )}
+      </TableCell>
+    </TableRow>
+  );
+}
+
 // ------------------------------------------------------------------ modelos
 
 export type DadosModelo = {
   id?: string;
   codigo: string;
   titulo: string;
-  categoria: string;
+  categoriaId: string | null;
   revisao: string;
   periodicidade: PeriodicidadeChecklist;
   exigeEquipamento: boolean;
@@ -137,7 +326,7 @@ export type DadosModelo = {
   ativo: boolean;
 };
 
-export function FormModelo({ modelo, categorias }: { modelo?: DadosModelo; categorias: string[] }) {
+export function FormModelo({ modelo, categorias }: { modelo?: DadosModelo; categorias: CategoriaOpcao[] }) {
   const [estado, acao, pendente] = useActionState(
     modelo?.id ? salvarModelo.bind(null, modelo.id) : criarModelo,
     undefined
@@ -161,12 +350,18 @@ export function FormModelo({ modelo, categorias }: { modelo?: DadosModelo; categ
         </div>
         <div className="flex flex-col gap-1.5">
           <Label>Categoria</Label>
-          <Input name="categoria" list="categorias-modelo" defaultValue={modelo?.categoria} required />
-          <datalist id="categorias-modelo">
-            {categorias.map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
+          <SelectNativo name="categoriaId" defaultValue={modelo?.categoriaId ?? ""} required>
+            <option value="" disabled>
+              Escolha…
+            </option>
+            {categorias
+              .filter((c) => c.ativo || c.id === modelo?.categoriaId)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nome}
+                </option>
+              ))}
+          </SelectNativo>
         </div>
         <div className="flex flex-col gap-1.5">
           <Label>Frequência</Label>
