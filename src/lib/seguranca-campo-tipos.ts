@@ -15,6 +15,8 @@ export type ModeloPacote = {
   codigo: string;
   titulo: string;
   categoria: string;
+  /** Ausente em pacote antigo: sem filtro de equipamento. */
+  categoriaId?: string | null;
   revisao: string;
   periodicidade: PeriodicidadeChecklist;
   exigeEquipamento: boolean;
@@ -27,7 +29,10 @@ export type EquipamentoPacote = {
   /** "v:<id>" para veículo da frota, "e:<id>" para equipamento. */
   chave: string;
   descricao: string;
+  /** Nomes das categorias, para mostrar e buscar. */
   categoria: string;
+  /** Vazio = aparece em todos os checklists. Ausente em pacote antigo. */
+  categoriaIds?: string[];
   identificacao: string | null;
 };
 
@@ -57,6 +62,13 @@ export type AssinaturaEnvio = {
   assinadoEm: string;
 };
 
+/** Foto tirada ao final, depois das assinaturas, para comprovar quem assinou. */
+export type FotoEnvio = {
+  /** JPEG em data URL. */
+  imagem: string;
+  tiradaEm: string;
+};
+
 export type ChecklistEnvio = {
   id: string;
   modeloId: string;
@@ -71,4 +83,6 @@ export type ChecklistEnvio = {
   dispositivo: string;
   respostas: RespostaEnvio[];
   assinaturas: AssinaturaEnvio[];
+  /** Ausente em versão antiga do app. */
+  foto?: FotoEnvio | null;
 };

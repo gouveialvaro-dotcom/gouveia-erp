@@ -38,13 +38,36 @@ export default async function PaginaChecklists({
   if (escopo === "meus") consulta = consulta.eq("autorId", usuarioId);
   if (f.modelo) consulta = consulta.eq("modeloId", f.modelo);
 
-  const [{ data }, { data: modelos }, { count: abertasGeral }] = await Promise.all([
+  // Itens NC ainda não resolvidos, de qualquer data: base do indicador de
+  // equipamentos não conformes.
+  let consultaNc = supabase
+    .from("ChecklistResposta")
+    .select("id, checklist:Checklist!inner(id, numero, equipamentoId, veiculoId, equipamentoDescricao, modeloTitulo, autorId)")
+    .in("ncSituacao", ["aberta", "em_andamento"])
+    .limit(2000);
+  if (!veTodos) consultaNc = consultaNc.eq("checklist.autorId", usuarioId);
+
+  const [{ data }, { data: modelos }, { count: abertasGeral }, { data: ncAbertas }] = await Promise.all([
     consulta,
     supabase.from("ModeloChecklist").select("id, titulo").order("titulo"),
     veTodos
       ? supabase.from("Checklist").select("id", { count: "exact", head: true }).eq("situacao", "pendente")
       : Promise.resolve({ count: null }),
+    consultaNc,
   ]);
+
+  // Um equipamento pode ter vários checklists e itens abertos: agrupa.
+  const porEquipamento = new Map<string, { nome: string; itens: number; checklists: Map<string, number> }>();
+  for (const r of ncAbertas ?? []) {
+    const ck = r.checklist;
+    const nome = ck.equipamentoDescricao?.trim() || "Sem equipamento informado";
+    const chave = ck.equipamentoId ? `e:${ck.equipamentoId}` : ck.veiculoId ? `v:${ck.veiculoId}` : `t:${nome.toLowerCase()}`;
+    const g = porEquipamento.get(chave) ?? { nome, itens: 0, checklists: new Map<string, number>() };
+    g.itens += 1;
+    g.checklists.set(ck.id, ck.numero);
+    porEquipamento.set(chave, g);
+  }
+  const equipamentosNc = [...porEquipamento.values()].sort((a, b) => b.itens - a.itens || a.nome.localeCompare(b.nome));
   const todos = data ?? [];
   const lista = situacao ? todos.filter((c) => c.situacao === situacao) : todos;
   const resumo = {
@@ -77,7 +100,7 @@ export default async function PaginaChecklists({
         </Button>
       </div>
 
-      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-5">
         {[
           { rotulo: "No período", valor: resumo.total, s: "" },
           { rotulo: "Não conformidade aberta", valor: resumo.pendentes, s: "pendente", destaque: resumo.pendentes > 0 },
@@ -97,7 +120,42 @@ export default async function PaginaChecklists({
             <div className={cn("text-2xl font-semibold", c.destaque && "text-destructive")}>{c.valor}</div>
           </Link>
         ))}
+        <a
+          href="#equipamentos-nc"
+          className={cn(
+            "rounded-lg border bg-card p-4 hover:bg-muted/50",
+            equipamentosNc.length > 0 && "border-destructive/50"
+          )}
+        >
+          <div className="text-xs text-muted-foreground">Equipamentos não conformes</div>
+          <div className={cn("text-2xl font-semibold", equipamentosNc.length > 0 && "text-destructive")}>
+            {equipamentosNc.length}
+          </div>
+        </a>
       </div>
+
+      {equipamentosNc.length > 0 && (
+        <details id="equipamentos-nc" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+          <summary className="cursor-pointer font-medium">
+            {equipamentosNc.length} equipamento(s) com não conformidade em aberto (qualquer data)
+          </summary>
+          <ul className="mt-2 flex flex-col divide-y">
+            {equipamentosNc.map((e) => (
+              <li key={e.nome + e.itens} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                <span className="font-medium">{e.nome}</span>
+                <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                  {e.itens} item(ns) em aberto ·
+                  {[...e.checklists].map(([id, numero]) => (
+                    <Link key={id} href={`/seguranca/checklists/${id}`} className="font-mono text-foreground hover:underline">
+                      {codigoChecklist(numero)}
+                    </Link>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <form className="flex flex-wrap items-end gap-2">
         <input type="hidden" name="situacao" value={situacao} />

@@ -1,6 +1,6 @@
 "use client";
 
-import type { PacoteCampo, ChecklistEnvio, AssinaturaEnvio } from "@/lib/seguranca-campo-tipos";
+import type { PacoteCampo, ChecklistEnvio, AssinaturaEnvio, FotoEnvio } from "@/lib/seguranca-campo-tipos";
 import type { RespostaChecklist } from "@/lib/seguranca";
 
 // Banco local do app de campo (IndexedDB). Tudo o que o aparelho precisa para
@@ -23,6 +23,7 @@ export type UsuarioLocal = {
   ultimoUso: number;
 };
 
+/** "rascunho" aparece para quem usa como "Preenchimento incompleto". */
 export type StatusLocal = "rascunho" | "pendente" | "enviado" | "erro";
 
 export type RespostaLocal = { resposta: RespostaChecklist | null; motivoIds: string[]; observacao: string };
@@ -47,6 +48,7 @@ export type ChecklistLocal = {
   observacoes: string;
   respostas: Record<string, RespostaLocal>;
   assinaturas: AssinaturaEnvio[];
+  foto?: FotoEnvio | null;
   preenchidoEm?: string;
 };
 
@@ -130,6 +132,7 @@ export function paraEnvio(c: ChecklistLocal): ChecklistEnvio {
         observacao: r.observacao,
       })),
     assinaturas: c.assinaturas,
+    foto: c.foto?.imagem ? c.foto : null,
   };
 }
 

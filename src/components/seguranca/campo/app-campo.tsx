@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CloudOff, Cloud, Delete, LogOut, RefreshCw, UserPlus, Users } from "lucide-react";
+import { CloudOff, Cloud, Delete, FileDown, LogOut, RefreshCw, UserPlus, Users } from "lucide-react";
 import { ROTULO_PERIODICIDADE, codigoChecklist } from "@/lib/seguranca";
 import type { ModeloPacote, PacoteCampo } from "@/lib/seguranca-campo-tipos";
 import { cn } from "@/lib/utils";
@@ -89,6 +89,9 @@ export function AppCampo() {
         .then(async () => {
           // Guarda os arquivos que a página já carregou, para abrir sem rede.
           const pronto = await navigator.serviceWorker.ready;
+          // O gerador de PDF só carrega quando usado; com internet, carrega já
+          // para entrar no cache e o PDF sair também sem rede.
+          if (navigator.onLine) await import("./pdf-checklist").catch(() => null);
           const urls = performance
             .getEntriesByType("resource")
             .map((e) => e.name)
@@ -161,6 +164,25 @@ export function AppCampo() {
   function sairDaPessoa() {
     setAtual(null);
     setTela({ nome: "pessoas" });
+  }
+
+  const [gerandoPdf, setGerandoPdf] = useState<string | null>(null);
+  async function baixarPdf(c: ChecklistLocal) {
+    const modelo = pacote?.modelos.find((m) => m.id === c.modeloId);
+    if (!modelo) {
+      alert("O modelo deste checklist não está mais neste aparelho. Baixe o PDF pelo sistema.");
+      return;
+    }
+    setGerandoPdf(c.id);
+    try {
+      const { gerarPdfChecklist, entregarPdf } = await import("./pdf-checklist");
+      const autor = usuarios.find((u) => u.id === c.autorId)?.nome ?? atual?.nome ?? "—";
+      await entregarPdf(await gerarPdfChecklist(c, modelo, pacote, autor));
+    } catch {
+      alert("Não foi possível gerar o PDF neste aparelho. Abra o app com internet uma vez e tente de novo.");
+    } finally {
+      setGerandoPdf(null);
+    }
   }
 
   function novoChecklist(modelo: ModeloPacote) {
@@ -256,6 +278,8 @@ export function AppCampo() {
             aviso={aviso}
             aoNovo={novoChecklist}
             aoAbrir={(c) => setTela({ nome: "formulario", checklist: c })}
+            aoPdf={baixarPdf}
+            gerandoPdf={gerandoPdf}
             aoDescartar={async (c) => {
               await apagar("checklists", c.id);
               await recarregar();
@@ -319,6 +343,9 @@ export function AppCampo() {
                 Há item não conforme. Não utilize o equipamento até a liberação.
               </p>
             )}
+            <Button variant="outline" className="h-12" disabled={gerandoPdf === c.id} onClick={() => baixarPdf(c)}>
+              <FileDown className="h-5 w-5" /> {gerandoPdf === c.id ? "Gerando PDF…" : "Baixar PDF"}
+            </Button>
             <div className="flex gap-2">
               <Button variant="outline" className="h-12" onClick={sairDaPessoa}>
                 Trocar pessoa
@@ -624,7 +651,7 @@ function TelaCriarPin({ nome, aoVoltar, aoCriar }: { nome: string; aoVoltar: () 
 }
 
 const ROTULO_STATUS: Record<ChecklistLocal["status"], string> = {
-  rascunho: "Rascunho",
+  rascunho: "Preenchimento incompleto",
   pendente: "Aguardando envio",
   enviado: "Enviado",
   erro: "Recusado — corrigir",
@@ -639,6 +666,8 @@ function TelaInicio({
   aviso,
   aoNovo,
   aoAbrir,
+  aoPdf,
+  gerandoPdf,
   aoDescartar,
   aoSincronizar,
   aoTrocar,
@@ -652,6 +681,8 @@ function TelaInicio({
   aviso: string | null;
   aoNovo: (m: ModeloPacote) => void;
   aoAbrir: (c: ChecklistLocal) => void;
+  aoPdf: (c: ChecklistLocal) => void;
+  gerandoPdf: string | null;
   aoDescartar: (c: ChecklistLocal) => void;
   aoSincronizar: () => void;
   aoTrocar: () => void;
@@ -668,6 +699,7 @@ function TelaInicio({
     return [...grupos].sort(([a], [b]) => a.localeCompare(b));
   }, [busca, pacote]);
   const titulo = (id: string) => pacote?.modelos.find((m) => m.id === id)?.titulo ?? "Modelo";
+  const totalItens = (id: string) => pacote?.modelos.find((m) => m.id === id)?.itens.length ?? 0;
 
   const abertos = checklists.filter((c) => c.status === "rascunho" || c.status === "erro");
   const recentes = checklists.filter((c) => c.status === "pendente" || c.status === "enviado").slice(0, 15);
@@ -697,21 +729,22 @@ function TelaInicio({
         <>
           {abertos.length > 0 && (
             <section className="flex flex-col gap-2">
-              <h2 className="text-sm font-semibold">Continuar</h2>
+              <h2 className="text-sm font-semibold">Preenchimento incompleto</h2>
+              <p className="-mt-1 text-xs text-muted-foreground">Toque para continuar de onde parou.</p>
               {abertos.map((c) => (
                 <div key={c.id} className="flex items-center gap-2 rounded-lg border bg-card p-3">
                   <button type="button" className="flex-1 text-left" onClick={() => aoAbrir(c)}>
                     <div className="font-medium">{titulo(c.modeloId)}</div>
                     <div className={cn("text-xs", c.status === "erro" ? "text-destructive" : "text-muted-foreground")}>
                       {ROTULO_STATUS[c.status]} · {c.equipamentoDescricao || "sem equipamento"} ·{" "}
-                      {Object.values(c.respostas).filter((r) => r.resposta).length} itens
+                      {Object.values(c.respostas).filter((r) => r.resposta).length} de {totalItens(c.modeloId)} itens
                     </div>
                   </button>
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => {
-                      if (confirm("Descartar este rascunho? O que foi marcado será perdido.")) aoDescartar(c);
+                      if (confirm("Descartar este checklist incompleto? O que foi marcado será perdido.")) aoDescartar(c);
                     }}
                   >
                     Descartar
@@ -762,14 +795,20 @@ function TelaInicio({
                         {c.dataReferencia.split("-").reverse().join("/")} · {c.equipamentoDescricao || "—"}
                       </div>
                     </div>
-                    <span
-                      className={cn(
-                        "shrink-0 text-xs",
-                        c.status === "pendente" ? "text-amber-700" : "text-emerald-700"
-                      )}
-                    >
-                      {c.status === "enviado" && c.numero ? codigoChecklist(c.numero) : ROTULO_STATUS[c.status]}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className={cn("text-xs", c.status === "pendente" ? "text-amber-700" : "text-emerald-700")}>
+                        {c.status === "enviado" && c.numero ? codigoChecklist(c.numero) : ROTULO_STATUS[c.status]}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label="Baixar PDF"
+                        disabled={gerandoPdf === c.id}
+                        onClick={() => aoPdf(c)}
+                      >
+                        <FileDown className={cn("h-4 w-4", gerandoPdf === c.id && "animate-pulse")} /> PDF
+                      </Button>
+                    </div>
                   </li>
                 ))}
               </ul>

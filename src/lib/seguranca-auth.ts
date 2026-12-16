@@ -25,7 +25,10 @@ function montar(papeis: Set<PapelSeguranca>, ehAdmin: boolean) {
     /** Vê os checklists de todo mundo; os demais veem só os que preencheram. */
     veTodos: tem("responsavel_frota", "gestor_sms"),
     podeTratar: tem("responsavel_frota", "gestor_sms"),
+    /** Modelos de checklist e motivos. */
     gereCadastros: tem("gestor_sms"),
+    /** Categorias e equipamentos (inclui as categorias dos veículos da frota). */
+    gereEquipamentos: tem("responsavel_frota", "gestor_sms"),
   };
 }
 

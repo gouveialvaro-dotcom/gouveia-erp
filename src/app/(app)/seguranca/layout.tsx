@@ -5,13 +5,14 @@ import { exigirModuloVisivel } from "@/lib/modulos-visiveis";
 
 export default async function SegurancaLayout({ children }: { children: React.ReactNode }) {
   await exigirModuloVisivel("seguranca");
-  const { ehAdmin, gereCadastros } = await contextoSeguranca();
+  const { ehAdmin, gereCadastros, gereEquipamentos } = await contextoSeguranca();
 
   const itens: ItemSubnavSuprimentos[] = [{ titulo: "Checklists", href: "/seguranca" }];
-  if (gereCadastros) {
+  if (gereEquipamentos) {
     itens.push({ titulo: "Equipamentos", href: "/seguranca/equipamentos" });
-    itens.push({ titulo: "Modelos", href: "/seguranca/modelos" });
+    itens.push({ titulo: "Categorias", href: "/seguranca/categorias" });
   }
+  if (gereCadastros) itens.push({ titulo: "Modelos", href: "/seguranca/modelos" });
   if (ehAdmin) itens.push({ titulo: "Configuração", href: "/seguranca/configuracao" });
 
   return (

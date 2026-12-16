@@ -130,11 +130,66 @@ export async function registrarTratativaItem(
   }
 }
 
+// --------------------------------------------------------------- categorias
+
+export async function salvarCategoria(
+  categoriaId: string | null,
+  _estado: EstadoSeguranca,
+  formData: FormData
+): Promise<EstadoSeguranca> {
+  try {
+    await exigirPapelSeguranca("responsavel_frota", "gestor_sms");
+    const nome = texto(formData.get("nome")).replace(/\s+/g, " ");
+    if (nome.length < 2) return { erro: "Informe o nome da categoria." };
+
+    const { error } = categoriaId
+      ? await supabase.from("CategoriaChecklist").update({ nome }).eq("id", categoriaId)
+      : await supabase.from("CategoriaChecklist").insert({ nome });
+    if (error) return { erro: error.code === "23505" ? "Já existe uma categoria com este nome." : error.message };
+    // O nome também fica no modelo (agrupa os modelos no app).
+    if (categoriaId) await supabase.from("ModeloChecklist").update({ categoria: nome }).eq("categoriaId", categoriaId);
+
+    revalidatePath("/seguranca", "layout");
+    return { ok: categoriaId ? "Categoria renomeada." : "Categoria cadastrada." };
+  } catch (erro) {
+    return { erro: mensagemDeErro(erro) };
+  }
+}
+
+export async function alternarCategoria(categoriaId: string, ativo: boolean) {
+  await exigirPapelSeguranca("responsavel_frota", "gestor_sms");
+  await supabase.from("CategoriaChecklist").update({ ativo }).eq("id", categoriaId);
+  revalidatePath("/seguranca", "layout");
+}
+
+/** Ids de categoria marcados no formulário, conferidos contra o cadastro. */
+async function lerCategorias(formData: FormData) {
+  const marcadas = [...new Set(formData.getAll("categorias").map(String))];
+  if (marcadas.length === 0) return [];
+  const { data } = await supabase.from("CategoriaChecklist").select("id").in("id", marcadas);
+  return (data ?? []).map((c) => c.id);
+}
+
+/** Troca as categorias de um equipamento ou de um veículo da frota. */
+async function gravarCategorias(alvo: { equipamentoId: string } | { veiculoId: string }, categorias: string[]) {
+  const [coluna, id] = "equipamentoId" in alvo ? (["equipamentoId", alvo.equipamentoId] as const) : (["veiculoId", alvo.veiculoId] as const);
+  const { error: erroApagar } = await supabase.from("EquipamentoCategoriaChecklist").delete().eq(coluna, id);
+  if (erroApagar) throw new Error(erroApagar.message);
+  if (categorias.length === 0) return;
+  const { error } = await supabase
+    .from("EquipamentoCategoriaChecklist")
+    .insert(
+      categorias.map((categoriaId) =>
+        "equipamentoId" in alvo ? { categoriaId, equipamentoId: alvo.equipamentoId } : { categoriaId, veiculoId: alvo.veiculoId }
+      )
+    );
+  if (error) throw new Error(error.message);
+}
+
 // ------------------------------------------------------------- equipamentos
 
 const equipamentoSchema = z.object({
   descricao: z.string().min(2, "Informe a descrição."),
-  categoria: z.string().min(2, "Informe a categoria."),
   identificacao: z.string(),
 });
 
@@ -144,21 +199,32 @@ export async function salvarEquipamento(
   formData: FormData
 ): Promise<EstadoSeguranca> {
   try {
-    const { usuarioId } = await exigirPapelSeguranca("gestor_sms");
+    const { usuarioId } = await exigirPapelSeguranca("responsavel_frota", "gestor_sms");
     const dados = equipamentoSchema.safeParse({
       descricao: texto(formData.get("descricao")),
-      categoria: texto(formData.get("categoria")),
       identificacao: texto(formData.get("identificacao")),
     });
     if (!dados.success) return { erro: dados.error.issues[0]?.message };
+    const categorias = await lerCategorias(formData);
+    if (categorias.length === 0) return { erro: "Marque a quais checklists o equipamento se aplica." };
     const registro = { ...dados.data, identificacao: dados.data.identificacao || null };
 
-    const { error } = equipamentoId
-      ? await supabase.from("EquipamentoSeguranca").update(registro).eq("id", equipamentoId)
-      : await supabase.from("EquipamentoSeguranca").insert({ ...registro, criadoPorId: usuarioId });
-    if (error) return { erro: error.message };
+    let id = equipamentoId;
+    if (id) {
+      const { error } = await supabase.from("EquipamentoSeguranca").update(registro).eq("id", id);
+      if (error) return { erro: error.message };
+    } else {
+      const { data, error } = await supabase
+        .from("EquipamentoSeguranca")
+        .insert({ ...registro, criadoPorId: usuarioId })
+        .select("id")
+        .single();
+      if (error) return { erro: error.message };
+      id = data.id;
+    }
+    await gravarCategorias({ equipamentoId: id }, categorias);
 
-    revalidatePath("/seguranca/equipamentos");
+    revalidatePath("/seguranca", "layout");
     return { ok: equipamentoId ? "Equipamento atualizado." : "Equipamento cadastrado." };
   } catch (erro) {
     return { erro: mensagemDeErro(erro) };
@@ -166,9 +232,27 @@ export async function salvarEquipamento(
 }
 
 export async function alternarEquipamento(equipamentoId: string, ativo: boolean) {
-  await exigirPapelSeguranca("gestor_sms");
+  await exigirPapelSeguranca("responsavel_frota", "gestor_sms");
   await supabase.from("EquipamentoSeguranca").update({ ativo }).eq("id", equipamentoId);
   revalidatePath("/seguranca/equipamentos");
+}
+
+/** Veículo continua cadastrado na Frota; aqui só se diz a quais checklists ele se aplica. */
+export async function salvarCategoriasVeiculo(
+  veiculoId: string,
+  _estado: EstadoSeguranca,
+  formData: FormData
+): Promise<EstadoSeguranca> {
+  try {
+    await exigirPapelSeguranca("responsavel_frota", "gestor_sms");
+    const { data: veiculo } = await supabase.from("Veiculo").select("id").eq("id", veiculoId).maybeSingle();
+    if (!veiculo) return { erro: "Veículo não encontrado." };
+    await gravarCategorias({ veiculoId }, await lerCategorias(formData));
+    revalidatePath("/seguranca", "layout");
+    return { ok: "Categorias do veículo salvas." };
+  } catch (erro) {
+    return { erro: mensagemDeErro(erro) };
+  }
 }
 
 // ------------------------------------------------------------------ modelos
@@ -176,7 +260,7 @@ export async function alternarEquipamento(equipamentoId: string, ativo: boolean)
 const modeloSchema = z.object({
   codigo: z.string().min(3, "Informe o código do documento."),
   titulo: z.string().min(3, "Informe o título."),
-  categoria: z.string().min(2, "Informe a categoria."),
+  categoriaId: z.string().min(1, "Escolha a categoria."),
   revisao: z.string().min(1, "Informe a revisão."),
   periodicidade: z.enum(["diaria", "semanal", "eventual"]),
   exigeEquipamento: z.boolean(),
@@ -185,11 +269,17 @@ const modeloSchema = z.object({
   ativo: z.boolean(),
 });
 
+/** Nome da categoria escolhida: o modelo guarda os dois (o nome agrupa no app). */
+async function nomeCategoria(categoriaId: string) {
+  const { data } = await supabase.from("CategoriaChecklist").select("nome").eq("id", categoriaId).maybeSingle();
+  return data?.nome ?? null;
+}
+
 function lerModelo(formData: FormData) {
   return modeloSchema.safeParse({
     codigo: texto(formData.get("codigo")).toUpperCase(),
     titulo: texto(formData.get("titulo")),
-    categoria: texto(formData.get("categoria")),
+    categoriaId: texto(formData.get("categoriaId")),
     revisao: texto(formData.get("revisao")) || "00",
     periodicidade: formData.get("periodicidade") ?? "diaria",
     exigeEquipamento: formData.get("exigeEquipamento") === "on",
@@ -207,9 +297,11 @@ export async function criarModelo(_estado: EstadoSeguranca, formData: FormData):
     formData.set("ativo", "on");
     const dados = lerModelo(formData);
     if (!dados.success) return { erro: dados.error.issues[0]?.message };
+    const categoria = await nomeCategoria(dados.data.categoriaId);
+    if (!categoria) return { erro: "Categoria não encontrada." };
     const { data, error } = await supabase
       .from("ModeloChecklist")
-      .insert({ ...dados.data, instrucoes: dados.data.instrucoes || null })
+      .insert({ ...dados.data, categoria, instrucoes: dados.data.instrucoes || null })
       .select("id")
       .single();
     if (error) return { erro: error.code === "23505" ? "Já existe um modelo com este código." : error.message };
@@ -229,9 +321,11 @@ export async function salvarModelo(
     await exigirPapelSeguranca("gestor_sms");
     const dados = lerModelo(formData);
     if (!dados.success) return { erro: dados.error.issues[0]?.message };
+    const categoria = await nomeCategoria(dados.data.categoriaId);
+    if (!categoria) return { erro: "Categoria não encontrada." };
     const { error } = await supabase
       .from("ModeloChecklist")
-      .update({ ...dados.data, instrucoes: dados.data.instrucoes || null, atualizadoEm: new Date().toISOString() })
+      .update({ ...dados.data, categoria, instrucoes: dados.data.instrucoes || null, atualizadoEm: new Date().toISOString() })
       .eq("id", modeloId);
     if (error) return { erro: error.code === "23505" ? "Já existe um modelo com este código." : error.message };
     revalidatePath("/seguranca/modelos", "layout");
