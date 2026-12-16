@@ -8,6 +8,7 @@ export type RespostaChecklist = Enums["RespostaChecklist"];
 export type PapelSeguranca = Enums["PapelSeguranca"];
 export type PeriodicidadeChecklist = Enums["PeriodicidadeChecklist"];
 export type SituacaoChecklist = Enums["SituacaoChecklist"];
+export type SituacaoItemNc = Enums["SituacaoItemNc"];
 
 /** Ordem dos botões no preenchimento. */
 export const RESPOSTAS: RespostaChecklist[] = ["c", "nc", "na", "ni"];
@@ -56,6 +57,22 @@ export const ROTULO_SITUACAO: Record<SituacaoChecklist, string> = {
   tratada: "Não conformidade tratada",
 };
 
+export const ROTULO_SITUACAO_ITEM: Record<SituacaoItemNc, string> = {
+  aberta: "Aberta",
+  em_andamento: "Em andamento",
+  resolvida: "Resolvida",
+};
+
+/** Anexos da tratativa: fotos e PDF (ordem de serviço da oficina, nota). */
+export const TIPOS_ANEXO = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
+export const ACCEPT_ANEXO = "image/jpeg,image/png,image/webp,application/pdf,.pdf";
+/**
+ * Total por envio. A Vercel corta qualquer requisição acima de 4,5 MB, seja
+ * qual for o limite do next.config. Fotos já chegam reduzidas pelo navegador.
+ */
+export const MAX_BYTES_ENVIO_ANEXOS = 4 * 1024 * 1024;
+export const MAX_ANEXOS_POR_REGISTRO = 6;
+
 export const PAPEIS_SEGURANCA: PapelSeguranca[] = ["responsavel_frota", "gestor_sms"];
 
 export const ROTULO_PAPEL_SEGURANCA: Record<PapelSeguranca, string> = {
@@ -77,6 +94,7 @@ export const ROTULO_TIPO_VEICULO: Record<Enums["TipoVeiculo"], string> = {
   outro: "Veículo",
 };
 
+/** Número de controle sequencial do documento: CK001, CK002... (passa de CK999 para CK1000). */
 export function codigoChecklist(numero: number | string) {
-  return `CK-${String(numero).padStart(5, "0")}`;
+  return `CK${String(numero).padStart(3, "0")}`;
 }

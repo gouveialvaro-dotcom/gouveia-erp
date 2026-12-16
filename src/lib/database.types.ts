@@ -14,6 +14,109 @@ export type Database = {
   }
   public: {
     Tables: {
+      AnexoTratativa: {
+        Row: {
+          caminho: string
+          checklistId: string
+          criadoEm: string
+          id: string
+          nome: string
+          tamanho: number
+          tipoMime: string
+          tratativaId: string
+        }
+        Insert: {
+          caminho: string
+          checklistId: string
+          criadoEm?: string
+          id?: string
+          nome: string
+          tamanho: number
+          tipoMime: string
+          tratativaId: string
+        }
+        Update: {
+          caminho?: string
+          checklistId?: string
+          criadoEm?: string
+          id?: string
+          nome?: string
+          tamanho?: number
+          tipoMime?: string
+          tratativaId?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "AnexoTratativa_checklistId_fkey"
+            columns: ["checklistId"]
+            isOneToOne: false
+            referencedRelation: "Checklist"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "AnexoTratativa_tratativaId_fkey"
+            columns: ["tratativaId"]
+            isOneToOne: false
+            referencedRelation: "TratativaItem"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      TratativaItem: {
+        Row: {
+          autorId: string | null
+          checklistId: string
+          criadoEm: string
+          id: string
+          prazo: string | null
+          respostaId: string
+          situacao: Database["public"]["Enums"]["SituacaoItemNc"]
+          texto: string
+        }
+        Insert: {
+          autorId?: string | null
+          checklistId: string
+          criadoEm?: string
+          id?: string
+          prazo?: string | null
+          respostaId: string
+          situacao: Database["public"]["Enums"]["SituacaoItemNc"]
+          texto: string
+        }
+        Update: {
+          autorId?: string | null
+          checklistId?: string
+          criadoEm?: string
+          id?: string
+          prazo?: string | null
+          respostaId?: string
+          situacao?: Database["public"]["Enums"]["SituacaoItemNc"]
+          texto?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "TratativaItem_autorId_fkey"
+            columns: ["autorId"]
+            isOneToOne: false
+            referencedRelation: "Usuario"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "TratativaItem_checklistId_fkey"
+            columns: ["checklistId"]
+            isOneToOne: false
+            referencedRelation: "Checklist"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "TratativaItem_respostaId_fkey"
+            columns: ["respostaId"]
+            isOneToOne: false
+            referencedRelation: "ChecklistResposta"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       Checklist: {
         Row: {
           autorId: string
@@ -199,6 +302,10 @@ export type Database = {
           id: string
           itemId: string | null
           motivos: string[]
+          ncPrazo: string | null
+          ncResolvidaEm: string | null
+          ncResolvidaPorId: string | null
+          ncSituacao: Database["public"]["Enums"]["SituacaoItemNc"] | null
           observacao: string | null
           ordem: number
           resposta: Database["public"]["Enums"]["RespostaChecklist"]
@@ -210,6 +317,10 @@ export type Database = {
           id?: string
           itemId?: string | null
           motivos?: string[]
+          ncPrazo?: string | null
+          ncResolvidaEm?: string | null
+          ncResolvidaPorId?: string | null
+          ncSituacao?: Database["public"]["Enums"]["SituacaoItemNc"] | null
           observacao?: string | null
           ordem: number
           resposta: Database["public"]["Enums"]["RespostaChecklist"]
@@ -221,6 +332,10 @@ export type Database = {
           id?: string
           itemId?: string | null
           motivos?: string[]
+          ncPrazo?: string | null
+          ncResolvidaEm?: string | null
+          ncResolvidaPorId?: string | null
+          ncSituacao?: Database["public"]["Enums"]["SituacaoItemNc"] | null
           observacao?: string | null
           ordem?: number
           resposta?: Database["public"]["Enums"]["RespostaChecklist"]
@@ -240,6 +355,13 @@ export type Database = {
             columns: ["itemId"]
             isOneToOne: false
             referencedRelation: "ModeloChecklistItem"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ChecklistResposta_ncResolvidaPorId_fkey"
+            columns: ["ncResolvidaPorId"]
+            isOneToOne: false
+            referencedRelation: "Usuario"
             referencedColumns: ["id"]
           },
         ]
@@ -4505,6 +4627,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      seguranca_registrar_tratativa_item: {
+        Args: {
+          p_anexos: Json
+          p_autor_id: string
+          p_prazo: string | null
+          p_resposta_id: string
+          p_situacao: Database["public"]["Enums"]["SituacaoItemNc"]
+          p_texto: string
+        }
+        Returns: Json
+      }
       seguranca_registrar_checklist: {
         Args: { p_autor_id: string; p_dados: Json }
         Returns: Json
@@ -4582,6 +4715,10 @@ export type Database = {
       }
     }
     Enums: {
+      SituacaoItemNc:
+        | "aberta"
+        | "em_andamento"
+        | "resolvida"
       PapelSeguranca:
         | "responsavel_frota"
         | "gestor_sms"
@@ -4607,6 +4744,7 @@ export type Database = {
       TipoNotificacaoSeguranca:
         | "nao_conformidade"
         | "nc_tratada"
+        | "nc_item_resolvido"
       FormaPagamento:
         | "boleto"
         | "pix"
@@ -4853,12 +4991,13 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      SituacaoItemNc: ["aberta", "em_andamento", "resolvida"],
       PapelSeguranca: ["responsavel_frota", "gestor_sms"],
       TipoFormularioSeguranca: ["checklist", "apr", "pt", "dds", "epi"],
       PeriodicidadeChecklist: ["diaria", "semanal", "eventual"],
       RespostaChecklist: ["c", "nc", "na", "ni"],
       SituacaoChecklist: ["conforme", "pendente", "tratada"],
-      TipoNotificacaoSeguranca: ["nao_conformidade", "nc_tratada"],
+      TipoNotificacaoSeguranca: ["nao_conformidade", "nc_tratada", "nc_item_resolvido"],
       FormaPagamento: ["boleto", "pix", "transferencia", "cartao_credito", "cartao_debito", "dinheiro", "cheque"],
       DecisaoAprovacao: ["aprovada", "devolvida", "recusada"],
       DirecaoInteracao: ["cliente", "concessionaria", "interno"],

@@ -14,7 +14,11 @@ import { Button } from "@/components/ui/button";
 
 const INTERVALO_MS = 60_000;
 
-const ROTULO_AVISO: Record<string, string> = { nao_conformidade: "Não conformidade", nc_tratada: "Tratada" };
+const ROTULO_AVISO: Record<string, string> = {
+  nao_conformidade: "Não conformidade",
+  nc_item_resolvido: "Item resolvido",
+  nc_tratada: "Tratada",
+};
 
 export function SinoSeguranca() {
   const router = useRouter();

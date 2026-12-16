@@ -3,7 +3,7 @@ import { sessaoAtual } from "@/lib/pagina-auth";
 import { podeLer } from "@/lib/permissoes";
 import { papeisSeguranca } from "@/lib/seguranca-auth";
 import { carregarChecklist } from "@/lib/seguranca-checklist";
-import { ROTULO_ASSINATURA, ROTULO_SITUACAO, codigoChecklist, type PapelAssinatura } from "@/lib/seguranca";
+import { ROTULO_ASSINATURA, ROTULO_SITUACAO_ITEM, codigoChecklist, type PapelAssinatura } from "@/lib/seguranca";
 import { formatarData, formatarDataHora } from "@/lib/format";
 import { LegendaRespostas, SiglaResposta } from "@/components/seguranca/marcadores";
 import { BarraImpressaoChecklist } from "@/components/seguranca/barra-impressao";
@@ -19,6 +19,8 @@ export default async function PaginaImprimirChecklist({ params }: { params: Prom
   if (perfil !== "admin" && c.autorId !== userId && (await papeisSeguranca(userId)).size === 0) notFound();
 
   const celula = "border border-black/60 px-2 py-1 align-top";
+  const cabeca = "border border-black/60 px-2 py-1 align-middle";
+  const itensNc = c.respostas.filter((r) => r.ncSituacao);
 
   return (
     <div style={{ backgroundColor: "#ffffff", minHeight: "100vh", color: "#000" }}>
@@ -34,16 +36,21 @@ export default async function PaginaImprimirChecklist({ params }: { params: Prom
         <table className="w-full border-collapse">
           <tbody>
             <tr>
-              <td className={`${celula} w-40 text-center font-bold text-base`}>GOUVEIA</td>
-              <td className={`${celula} text-center`}>
+              <td className={`${cabeca} w-40 text-center font-bold text-base`}>GOUVEIA</td>
+              <td className={`${cabeca} text-center`}>
                 <div className="text-base font-bold uppercase">Checklist — {c.modeloTitulo}</div>
-                <div>
-                  {c.modeloCodigo} · Revisão {c.modeloRevisao}
-                </div>
               </td>
-              <td className={`${celula} w-40 text-center`}>
-                <div className="font-mono font-bold">{codigoChecklist(c.numero)}</div>
-                <div>{ROTULO_SITUACAO[c.situacao]}</div>
+              <td className={`${celula} w-52 p-0`}>
+                <div className="border-b border-black/60 px-2 py-1">
+                  <div className="text-[10px] uppercase">Código do formulário</div>
+                  <div className="font-semibold">
+                    {c.modeloCodigo} · Rev. {c.modeloRevisao}
+                  </div>
+                </div>
+                <div className="px-2 py-1">
+                  <div className="text-[10px] uppercase">Nº de controle</div>
+                  <div className="font-mono text-xl font-bold leading-tight">{codigoChecklist(c.numero)}</div>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -121,13 +128,68 @@ export default async function PaginaImprimirChecklist({ params }: { params: Prom
               <b>Observações:</b> {c.observacoes}
             </p>
           )}
-          {c.tratativa && (
-            <p className="mt-1 whitespace-pre-wrap">
-              <b>Tratativa:</b> {c.tratativa} ({c.tratadoPor?.nome ?? "—"}
-              {c.tratadoEm ? `, ${formatarDataHora(c.tratadoEm)}` : ""})
-            </p>
-          )}
         </div>
+
+        {itensNc.length > 0 && (
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="bg-black/5">
+                <th className={`${celula} text-left`} colSpan={3}>
+                  Tratativa das não conformidades
+                </th>
+              </tr>
+              <tr className="bg-black/5">
+                <th className={`${celula} w-8`}>Nº</th>
+                <th className={`${celula} text-left w-[30%]`}>Item</th>
+                <th className={`${celula} text-left`}>Registros e evidências</th>
+              </tr>
+            </thead>
+            <tbody>
+              {itensNc.map((r) => (
+                <tr key={r.id}>
+                  <td className={`${celula} text-center`}>{r.ordem}</td>
+                  <td className={celula}>
+                    <div>{r.textoItem}</div>
+                    <div className="mt-1 font-bold">{ROTULO_SITUACAO_ITEM[r.ncSituacao!]}</div>
+                    {r.ncSituacao === "em_andamento" && r.ncPrazo && <div>Previsão: {formatarData(r.ncPrazo)}</div>}
+                  </td>
+                  <td className={celula}>
+                    {r.tratativas.length === 0 && <span>Sem tratativa registrada.</span>}
+                    {r.tratativas.map((t) => (
+                      <div key={t.id} className="mb-1.5 last:mb-0">
+                        <div className="text-[10px]">
+                          {formatarDataHora(t.criadoEm)} · {t.autor?.nome ?? "—"} ·{" "}
+                          {t.situacao === "resolvida" ? "Resolveu o item" : "Andamento"}
+                          {t.prazo ? ` · previsão ${formatarData(t.prazo)}` : ""}
+                        </div>
+                        <div className="whitespace-pre-wrap">{t.texto}</div>
+                        {t.anexos.length > 0 && (
+                          <div className="mt-1 flex flex-wrap items-start gap-1.5">
+                            {t.anexos.map((a) =>
+                              a.tipoMime.startsWith("image/") ? (
+                                // eslint-disable-next-line @next/next/no-img-element -- imagem privada via link assinado
+                                <img
+                                  key={a.id}
+                                  src={`/api/seguranca/anexos/${a.id}`}
+                                  alt={a.nome}
+                                  className="h-28 max-w-40 border border-black/30 object-contain"
+                                />
+                              ) : (
+                                <span key={a.id} className="border border-black/30 px-1">
+                                  PDF: {a.nome}
+                                </span>
+                              )
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
 
         <div className="grid grid-cols-2 gap-4 pt-2">
           {c.assinaturas.map((a) => (
