@@ -586,8 +586,9 @@ na cotação, aprovação parcial). Código em
 Migrações `021-seguranca.sql` (tabelas, função, bucket),
 `022-seguranca-modelos-iniciais.sql` (Munck, cinto/talabarte, retroescavadeira
 e cesto aéreo, importados dos Word do SGI), `025-seguranca-tratativa-por-item.sql`
-(tratativa por item com anexos) e `026-seguranca-categorias-foto.sql` (categorias
-e foto de quem assinou).
+(tratativa por item com anexos), `026-seguranca-categorias-foto.sql` (categorias
+e foto de quem assinou) e `027-seguranca-novos-modelos.sql` (mais 18 modelos,
+FOR.CL.GOU.016 a 033, do "Itens de check list.docx").
 
 - **Acesso** — todo perfil tem escrita (qualquer um preenche). Papéis em
   `PapelUsuarioSeguranca`: `responsavel_frota` (recebe alerta de NC e registra
